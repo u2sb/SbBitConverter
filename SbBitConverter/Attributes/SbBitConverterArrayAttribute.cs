@@ -42,4 +42,9 @@ public class SbBitConverterArrayAttribute : Attribute
   ///   内存布局方式
   /// </summary>
   public BigAndSmallEndianEncodingMode Mode { get; }
+
+  /// <summary>
+  ///   是否生成扩展 API（TryRead / TryWriteTo / ToPooledBytes / View 只读视图），默认不生成
+  /// </summary>
+  public bool GenerateExtendedApi { get; set; }
 }

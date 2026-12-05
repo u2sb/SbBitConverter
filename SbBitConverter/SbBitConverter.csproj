@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>netstandard2.0;netstandard2.1;net6.0;net8.0;net10.0</TargetFrameworks>
+		<TargetFrameworks>netstandard2.0;netstandard2.1;net6.0;net8.0;net10.0;net11.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 		<LangVersion>preview</LangVersion>
 		<AssemblyName>SbBitConverter</AssemblyName>
@@ -28,6 +28,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\SbBitConverter.SourceGenerator\SbBitConverter.SourceGenerator.csproj" ReferenceOutputAssembly="false" />
+		<ProjectReference Include="..\SbBitConverter.SourceGenerator-4.8\SbBitConverter.SourceGenerator.4.8.csproj" ReferenceOutputAssembly="false" />
 		<ProjectReference Include="..\SbBitConverter.SourceGenerator-4.3\SbBitConverter.SourceGenerator.4.3.csproj" ReferenceOutputAssembly="false" />
 		<!-- PrivateAssets=all：阻断 NuGet 把该引用写成包依赖（DLL 由下方 Target 手工打入 lib/{tfm}，
 		     消费端按 NuGet 规则自动引用 lib 下全部程序集） -->
@@ -37,6 +38,11 @@
 	<!-- 打包时把 Sb.Extensions.dll + pdb 带入对应 lib/{tfm}（NuGet 会自动引用 lib 下全部程序集）。
 	     注意：多目标打包的 GenerateNuspec 在外层构建运行（此时 $(TargetFramework) 为空），
 	     因此必须按 TFM 静态声明，不能用动态 Target。 -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net11.0' Or '$(TargetFramework)' == ''">
+		<None Include="..\Sb.Extensions\bin\$(Configuration)\net11.0\Sb.Extensions.dll" PackagePath="lib/net11.0" Pack="true" Visible="false" />
+		<None Include="..\Sb.Extensions\bin\$(Configuration)\net11.0\Sb.Extensions.pdb" PackagePath="lib/net11.0" Pack="true" Visible="false" />
+		<None Include="..\Sb.Extensions\bin\$(Configuration)\net11.0\Sb.Extensions.xml" PackagePath="lib/net11.0" Pack="true" Visible="false" />
+	</ItemGroup>
 	<ItemGroup Condition="'$(TargetFramework)' == 'net10.0' Or '$(TargetFramework)' == ''">
 		<None Include="..\Sb.Extensions\bin\$(Configuration)\net10.0\Sb.Extensions.dll" PackagePath="lib/net10.0" Pack="true" Visible="false" />
 		<None Include="..\Sb.Extensions\bin\$(Configuration)\net10.0\Sb.Extensions.pdb" PackagePath="lib/net10.0" Pack="true" Visible="false" />
@@ -81,7 +87,9 @@
 
 	<ItemGroup>
 		<None Include="SbBitConverter.targets" PackagePath="build" Pack="true" />
-		<None Include="..\SbBitConverter.SourceGenerator\bin\$(Configuration)\netstandard2.0\SbBitConverter.SourceGenerator.dll" PackagePath="analyzers\dotnet\roslyn4.8\cs" Pack="true" Visible="false" />
+		<!-- 三层生成器：targets 按宿主 Roslyn 版本挑选（>=5.12 / [4.8,5.12) / [4.3,4.8)） -->
+		<None Include="..\SbBitConverter.SourceGenerator\bin\$(Configuration)\netstandard2.0\SbBitConverter.SourceGenerator.dll" PackagePath="analyzers\dotnet\roslyn5.12\cs" Pack="true" Visible="false" />
+		<None Include="..\SbBitConverter.SourceGenerator-4.8\bin\$(Configuration)\netstandard2.0\SbBitConverter.SourceGenerator.dll" PackagePath="analyzers\dotnet\roslyn4.8\cs" Pack="true" Visible="false" />
 		<None Include="..\SbBitConverter.SourceGenerator-4.3\bin\$(Configuration)\netstandard2.0\SbBitConverter.SourceGenerator.dll" PackagePath="analyzers\dotnet\roslyn4.3\cs" Pack="true" Visible="false" />
 	</ItemGroup>
 

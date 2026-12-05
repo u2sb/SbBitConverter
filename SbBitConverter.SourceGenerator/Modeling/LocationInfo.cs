@@ -3,17 +3,8 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace SbBitConverter.SourceGenerator.Modeling;
 
-/// <summary>
-///   值可比较的位置信息。
-///   <para>
-///     ⚠️ 不能把 Roslyn 的 <see cref="Location" /> 直接放进增量模型 ——
-///     它每次编译都会产生新实例，会让增量缓存永不命中。
-///     本类型只保留文件路径 + 纯值类型 span，可安全参与 record 相等性。
-///   </para>
-/// </summary>
-/// <param name="FilePath">源文件路径。</param>
-/// <param name="TextSpan">文本区间。</param>
-/// <param name="LineSpan">行列区间。</param>
+/// <summary>值可比较的位置信息：只保留文件路径加两段纯值类型 span，可安全参与 record 相等性。</summary>
+/// <remarks>不能把 Roslyn 的 <see cref="Location" /> 直接放进增量模型，它每次编译都会产生新实例，会让增量缓存永不命中。</remarks>
 internal readonly record struct LocationInfo(string FilePath, TextSpan TextSpan, LinePositionSpan LineSpan)
 {
   /// <summary>还原为 Roslyn <see cref="Location" />，用于报告诊断。</summary>

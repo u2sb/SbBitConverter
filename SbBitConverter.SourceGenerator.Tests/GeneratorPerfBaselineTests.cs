@@ -1,14 +1,14 @@
 using System.Diagnostics;
-using Microsoft.CodeAnalysis.CSharp;
 using SbBitConverter.SourceGenerator.Tests.Infrastructure;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 using Xunit.Abstractions;
 
 namespace SbBitConverter.SourceGenerator.Tests;
 
-/// <summary>
-///   生成器构建期性能基线：度量并输出（耗时随机器波动，不做硬断言），
-///   供 P3 发射层优化前后对比。
-/// </summary>
+/// <summary>生成器构建期性能基线：只测量并输出耗时，不做结果判定。</summary>
+/// <remarks>耗时随机器波动，数值仅供参考。</remarks>
 public class GeneratorPerfBaselineTests(ITestOutputHelper output)
 {
   private const int Iterations = 20;
@@ -25,21 +25,26 @@ public class GeneratorPerfBaselineTests(ITestOutputHelper output)
   [Fact]
   public void Models_Generator_Cold_Run_Duration()
   {
-    GeneratorTestHost.RunOnce(GeneratorTestHost.GeneratorBranch.Roslyn48, GeneratorTestHost.ModelsSource); // 预热
+    GeneratorTestHost.RunOnce(GeneratorTestHost.ModelsSource); // 预热（JIT + 首次语义分析）
 
     var sw = Stopwatch.StartNew();
     for (var i = 0; i < Iterations; i++)
     {
-      GeneratorTestHost.RunOnce(GeneratorTestHost.GeneratorBranch.Roslyn48, GeneratorTestHost.ModelsSource);
+      GeneratorTestHost.RunOnce(GeneratorTestHost.ModelsSource);
     }
 
     sw.Stop();
     var perRun = sw.Elapsed.TotalMilliseconds / Iterations;
     output.WriteLine($"冷启动平均耗时：{perRun:F2} ms/次（N={Iterations}）");
+    output.WriteLine("注：冷启动每次都新建驱动与编译，增量性在这里体现不出来。");
+
     Assert.True(perRun > 0);
   }
 
-  /// <summary>增量运行：跑一次后仅追加无关文件再跑，应命中缓存。</summary>
+  /// <summary>
+  ///   增量运行：跑一次后仅追加无关文件再跑一次。
+  /// </summary>
+  /// <remarks>第二次运行应全部命中缓存，而不是全量重跑 36 个输出。</remarks>
   [Fact]
   public void Models_Generator_Incremental_Run_Duration()
   {
@@ -47,7 +52,7 @@ public class GeneratorPerfBaselineTests(ITestOutputHelper output)
     var second = SecondCompilation(first);
 
     // 预热
-    var warm = GeneratorTestHost.CreateDriver(GeneratorTestHost.GeneratorBranch.Roslyn48, trackSteps: true);
+    var warm = GeneratorTestHost.CreateDriver(trackSteps: true);
     warm = warm.RunGenerators(first);
     warm = warm.RunGenerators(second);
 
@@ -55,7 +60,7 @@ public class GeneratorPerfBaselineTests(ITestOutputHelper output)
     var incrementalTotal = TimeSpan.Zero;
     for (var i = 0; i < Iterations; i++)
     {
-      var driver = GeneratorTestHost.CreateDriver(GeneratorTestHost.GeneratorBranch.Roslyn48, trackSteps: true);
+      var driver = GeneratorTestHost.CreateDriver(trackSteps: true);
 
       var coldWatch = Stopwatch.StartNew();
       driver = driver.RunGenerators(first);

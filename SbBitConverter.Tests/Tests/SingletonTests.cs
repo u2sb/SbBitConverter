@@ -3,6 +3,9 @@ using Sb.Extensions.Singletons;
 
 namespace SbBitConverter.Tests.Tests;
 
+// Singleton<T> 已标记 Obsolete，这里有意继续覆盖它的行为，直到它被移除
+#pragma warning disable CS0618
+
 public class SingletonTests
 {
   [Fact]

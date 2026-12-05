@@ -1,8 +1,10 @@
 using System;
+using System.Threading;
+
 namespace Sb.Extensions.Singletons;
 
 /// <summary>标记 <c>partial class</c>，由源生成器补齐单例成员（<c>Instance</c> 与可选的 <c>Locker</c> / <c>AsyncLocker</c>）。</summary>
-/// <remarks>生成器在另一分部内直接写 <c>new T()</c>，无反射且不占用继承位；目标须为非泛型、非嵌套、非 static / abstract / record 的 partial class 且有可访问无参构造器，否则产生 BESTSNG 诊断。</remarks>
+/// <remarks>生成器在另一分部内直接写 <c>new T()</c>，无反射且不占用继承位；目标须为非泛型、非嵌套、非 static / abstract / record 的 partial class 且有可访问无参构造器，否则产生 SBSNG 诊断。</remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
 public sealed class SingletonAttribute : Attribute
 {

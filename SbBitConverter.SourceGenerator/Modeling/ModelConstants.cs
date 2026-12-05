@@ -1,26 +1,10 @@
 namespace SbBitConverter.SourceGenerator.Modeling;
 
-/// <summary>增量管线各阶段的 TrackingName 常量（供 /reportanalyzer 观测）。</summary>
+/// <summary>模型层常量。</summary>
+/// <remarks><c>Modeling</c> 下的模型类型刻意不引用 Microsoft.CodeAnalysis，以便 <c>Emitting</c> 层在不依赖 Roslyn 的前提下消费（可用纯数据单测）。</remarks>
 internal static class ModelConstants
 {
-  /// <summary>平台指针宽度投影阶段。</summary>
-  public const string PointerSizeTrackingName = "SbBitConverter.PointerSize";
-
-  /// <summary>[SbBitConverterArray] 符号解码阶段（Candidate）。</summary>
-  public const string ArrayCandidateTrackingName = "SbBitConverter.ArrayCandidate";
-
-  /// <summary>[SbBitConverterStruct] 符号解码阶段（Candidate）。</summary>
-  public const string StructCandidateTrackingName = "SbBitConverter.StructCandidate";
-
-  /// <summary>[SbBitConverterArray] 建模阶段（Complete）。</summary>
-  public const string ArrayModelTrackingName = "SbBitConverter.ArrayModel";
-
-  /// <summary>[SbBitConverterStruct] 建模阶段（Complete）。</summary>
-  public const string StructModelTrackingName = "SbBitConverter.StructModel";
-
-  /// <summary>文件名后缀：数组生成。</summary>
-  public const string ArrayHintSuffix = "_SbBitConverterArray.g.cs";
-
-  /// <summary>文件名后缀：结构体生成。</summary>
-  public const string StructHintSuffix = "_SbBitConverterStruct.g.cs";
+  /// <summary>尺寸依赖目标平台指针宽度时的占位值。</summary>
+  /// <remarks>该值仅用于 <see cref="SizeState" /> 的兼容映射；建模层用 <see cref="SizeState.Pointer" /> 三态，发射层用 <c>Unsafe.SizeOf&lt;nint&gt;()</c>，不把宿主位数烘焙进产物。</remarks>
+  public const int PointerSizePlaceholder = -1;
 }

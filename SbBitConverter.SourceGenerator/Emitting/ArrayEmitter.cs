@@ -1,90 +1,89 @@
+using System;
 using System.Text;
 using SbBitConverter.SourceGenerator.Modeling;
 using static SbBitConverter.SourceGenerator.ConstTable;
 
 namespace SbBitConverter.SourceGenerator.Emitting;
 
-/// <summary>从 <see cref="ArrayModel" /> 生成 [SbBitConverterArray] 的配套代码。</summary>
+/// <summary><c>[SbBitConverterArray]</c> 的代码发射器：纯函数，模型 + 指针宽度生成源码文本。</summary>
+/// <remarks>自定义元素（非基元）的写站点不能带显式类型实参：否则重载解析落到运行库的整块翻转泛型扩展，与逐字段读路径不对称，ABCD/BADC 下静默错字节；基元分支不适用该约束。</remarks>
 internal static class ArrayEmitter
 {
-  /// <summary>生成代码文本（与历史实现输出一致）。</summary>
-  public static string Emit(ArrayModel model)
+  /// <summary>生成源码。</summary>
+  /// <param name="model">建模结果。</param>
+  /// <param name="pointerSize">目标平台指针宽度，用于解析 <c>IntPtr</c>/<c>UIntPtr</c> 元素的尺寸。</param>
+  public static string Emit(ArrayModel model, int pointerSize)
   {
     var structName = model.StructName;
+    var isGlobalNamespace = model.IsGlobalNamespace;
+    var namespaceName = model.NamespaceName;
     var elementTypeName = model.ElementTypeName;
-    var elementSize = model.ElementSize;
+    var elementSize = SizeResolver.Resolve(model.ElementSize, pointerSize);
+    var hasStructLayoutAttribute = model.HasStructLayoutAttribute;
+    var isReadonlyStruct = model.IsReadonlyStruct;
+    var length = model.Length;
+    var mode = model.Mode;
 
-    // 容量预估：头部/尾部固定开销 + 每个元素三条语句的保守估计，避免反复扩容拷贝
-    var sb = StringBuilderPool.Rent(512 + model.Length * 256);
-    sb.AppendLine("// Auto-generated code");
-    sb.AppendLine("#pragma warning disable");
-    sb.AppendLine("using System;");
-    sb.AppendLine("using System.Runtime.CompilerServices;");
-    sb.AppendLine("using System.Runtime.InteropServices;");
-    sb.AppendLine("using Sb.Extensions.System;");
-    sb.AppendLine("using static Sb.Extensions.System.SbBitConverter;");
-    sb.AppendLine("using static Sb.Extensions.System.SpanExtension;");
+    var readonlyPrefix = isReadonlyStruct ? "readonly " : string.Empty;
+    var spanPrefix = isReadonlyStruct ? "ReadOnly" : string.Empty;
 
-    if (!model.IsGlobalNamespace)
+    // 构造函数里需要一个可写 Span：readonly struct 的 _item0 是 readonly 字段，需用 Unsafe.AsRef 绕开只读性。
+    var writableAnchor = isReadonlyStruct
+      ? $"CreateSpan(ref Unsafe.AsRef(in _item0), {length})"
+      : $"CreateSpan(ref _item0, {length})";
+
+    var sb = new StringBuilder();
+    EmitPreamble.Write(sb, includeInteropServices: true);
+
+    if (!isGlobalNamespace)
     {
-      sb.AppendLine($"namespace {model.NamespaceName}");
+      sb.AppendLine($"namespace {namespaceName}");
       sb.AppendLine("{");
     }
 
-    if (!model.HasStructLayoutAttribute)
+    if (!hasStructLayoutAttribute)
     {
-      var pack = 1;
-      if (elementSize % 128 == 0) pack = 128;
-      else if (elementSize % 64 == 0) pack = 64;
-      else if (elementSize % 32 == 0) pack = 32;
-      else if (elementSize % 16 == 0) pack = 16;
-      else if (elementSize % 8 == 0) pack = 8;
-      else if (elementSize % 4 == 0) pack = 4;
-      else if (elementSize % 2 == 0) pack = 2;
-
+      var pack = ComputePack(elementSize);
       sb.AppendLine(
-        $"[StructLayout(LayoutKind.Explicit, Pack = {pack}, Size = {elementSize * model.Length})]");
+        $"[StructLayout(LayoutKind.Explicit, Pack = {pack}, Size = {elementSize * length})]");
     }
 
-    var readonlyPrefix = model.IsReadonlyStruct ? "readonly " : string.Empty;
-
-    sb.AppendLine($"partial struct {structName}");
+    sb.AppendLine(model.IsRecordStruct ? $"partial record struct {structName}" : $"partial struct {structName}");
     sb.AppendLine("{");
 
+    // ── 构造函数 ──
     sb.AppendLine(
-      $"  public {structName}(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){model.Mode})");
+      $"  public {structName}(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){mode})");
     sb.AppendLine("  {");
     sb.AppendLine($"    CheckLength(data, Unsafe.SizeOf<{structName}>());");
-    for (var i = 0; i < model.Length; i++)
+    if (model.IsBaseType)
     {
-      var offset = elementSize * i;
-
-      string s0;
-      if (IsSingleByteElementType(model))
-        s0 = $"    this._item{i} = {SingleByteReadExpression(elementTypeName, offset)};";
-      else if (model.IsBaseType)
-        s0 = $"    this._item{i} = data.Slice({offset}, {elementSize}).ToT<{elementTypeName}>(mode);";
-      else if (model.IsReadonlyStruct)
-        s0 = $"    this._item{i} = new {elementTypeName}(data.Slice({offset}, {elementSize}), mode);";
-      else
-        s0 = $"    this._item{i} = default; this._item{i}.ReadFromBytes(data.Slice({offset}, {elementSize}), mode);";
-
-      sb.AppendLine(s0);
+      // 基元元素：整体 memcpy + 按元素尺寸就地转换，mode 分派只做一次。
+      sb.AppendLine($"    ReadBulk(data, {writableAnchor}, {elementSize}, mode);");
+    }
+    else
+    {
+      // 自定义元素：逐元素调用其自身的 ReadFromBytes。
+      sb.AppendLine($"    var items = {writableAnchor};");
+      sb.AppendLine($"    for (var i = 0; i < {length}; i++)");
+      sb.AppendLine("    {");
+      // readonly 容器与可变容器走同一写路径：构造函数已用 Unsafe.AsRef 取得可写 Span，
+      // items[i] = default; items[i].ReadFromBytes(...) 同样合法。
+      sb.AppendLine($"      items[i] = default; items[i].ReadFromBytes(data.Slice(i * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("    }");
     }
 
     sb.AppendLine("  }");
     sb.AppendLine();
 
-    for (var i = 0; i < model.Length; i++)
-    {
-      sb.Append($"  [FieldOffset({i * model.ElementSize})]");
-      sb.AppendLine($"private {readonlyPrefix}{elementTypeName} _item{i};");
-      sb.AppendLine();
-    }
+    // ── 唯一锚点字段 ──
+    sb.AppendLine($"  [FieldOffset(0)]private {readonlyPrefix}{elementTypeName} _item0;");
+    sb.AppendLine();
 
+    // ── 序列化 ──
     sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
     sb.AppendLine(
-      $"  public byte[] ToByteArray({BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){model.Mode})");
+      $"  public byte[] ToByteArray({BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){mode})");
     sb.AppendLine("  {");
     sb.AppendLine($"    var data = new byte[Unsafe.SizeOf<{structName}>()];");
     sb.AppendLine("    WriteTo(data, mode);");
@@ -94,61 +93,56 @@ internal static class ArrayEmitter
 
     sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
     sb.AppendLine(
-      $"  public void WriteTo(Span<byte> span, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){model.Mode})");
+      $"  public void WriteTo(Span<byte> span, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){mode})");
     sb.AppendLine("  {");
     sb.AppendLine($"    CheckLength(span, Unsafe.SizeOf<{structName}>());");
-    if (IsSingleByteElementType(model))
+    if (model.IsBaseType)
     {
-      // P3.2 特化：1 字节元素与字节序无关，整块拷贝替代逐元素 WriteTo<T> 调用
-      // （元素类型不是 byte 时按字节重解释）
-      sb.AppendLine(elementTypeName == "byte"
-        ? "    AsSpan().CopyTo(span);"
-        : "    MemoryMarshal.AsBytes(AsSpan()).CopyTo(span);");
+      // WriteBulk 必须写出显式类型实参：T 只用于 ReadOnlySpan<T> 参数，C# 12 / Roslyn 4.8
+      // 无法从 Span<T> 推断 ReadOnlySpan<T>（CS0411），而生成器最低支持 Roslyn 4.8 宿主。
+      sb.AppendLine($"    WriteBulk<{elementTypeName}>(AsSpan(), span, {elementSize}, mode);");
     }
     else
     {
-      for (var i = 0; i < model.Length; i++)
-      {
-        var offset = elementSize * i;
-        var s0 = $"    this._item{i}.WriteTo<{elementTypeName}>(span.Slice({offset}, {elementSize}), mode);";
-        sb.AppendLine(s0);
-      }
+      sb.AppendLine("    var items = AsSpan();");
+      sb.AppendLine($"    for (var i = 0; i < {length}; i++)");
+      sb.AppendLine("    {");
+      sb.AppendLine(
+        // 自定义元素的写站点不带显式类型实参（见类文档）。
+        $"      items[i].WriteTo(span.Slice(i * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("    }");
     }
 
     sb.AppendLine("  }");
     sb.AppendLine();
 
-    if (!model.IsReadonlyStruct)
+    if (!isReadonlyStruct)
     {
       sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
       sb.AppendLine(
-        $"  public void ReadFromBytes(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){model.Mode})");
+        $"  public void ReadFromBytes(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){mode})");
       sb.AppendLine("  {");
       sb.AppendLine($"    CheckLength(data, Unsafe.SizeOf<{structName}>());");
-      if (IsSingleByteElementType(model))
+      if (model.IsBaseType)
       {
-        // P3.2 特化：直接下标读取，替代逐元素 ReadFromBytes 调用
-        for (var i = 0; i < model.Length; i++)
-        {
-          sb.AppendLine($"    this._item{i} = {SingleByteReadExpression(elementTypeName, elementSize * i)};");
-        }
+        sb.AppendLine($"    ReadBulk(data, AsSpan(), {elementSize}, mode);");
       }
       else
       {
-        for (var i = 0; i < model.Length; i++)
-        {
-          var offset = elementSize * i;
-          var s0 = $"    this._item{i}.ReadFromBytes(data.Slice({offset}, {elementSize}), mode);";
-          sb.AppendLine(s0);
-        }
+        sb.AppendLine("    var items = AsSpan();");
+        sb.AppendLine($"    for (var i = 0; i < {length}; i++)");
+        sb.AppendLine("    {");
+        sb.AppendLine($"      items[i].ReadFromBytes(data.Slice(i * {elementSize}, {elementSize}), mode);");
+        sb.AppendLine("    }");
       }
 
       sb.AppendLine("  }");
       sb.AppendLine();
     }
 
-    sb.AppendLine($"  public int Length => {model.Length};");
-    sb.AppendLine($"  public int Count => {model.Length};");
+    // ── 成员 ──
+    sb.AppendLine($"  public int Length => {length};");
+    sb.AppendLine($"  public int Count => {length};");
     sb.AppendLine();
     sb.AppendLine($"  public ref {readonlyPrefix}{elementTypeName} this[int index]");
     sb.AppendLine("  {");
@@ -161,46 +155,377 @@ internal static class ArrayEmitter
     sb.AppendLine();
 
     sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-    sb.AppendLine(
-      $"  public {(model.IsReadonlyStruct ? "ReadOnly" : string.Empty)}Span<{elementTypeName}> AsSpan()");
+    sb.AppendLine($"  public {spanPrefix}Span<{elementTypeName}> AsSpan()");
     sb.AppendLine("  {");
-    sb.AppendLine(
-      $"    return Create{(model.IsReadonlyStruct ? "ReadOnly" : string.Empty)}Span({(model.IsReadonlyStruct ? "in" : "ref")} _item0, {model.Length});");
+    sb.AppendLine($"    return Create{spanPrefix}Span({(isReadonlyStruct ? "in" : "ref")} _item0, {length});");
     sb.AppendLine("  }");
     sb.AppendLine();
 
     sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
-    sb.AppendLine(
-      $"  public {(model.IsReadonlyStruct ? "ReadOnly" : string.Empty)}Span<{elementTypeName}> Slice(int start, int length)");
+    sb.AppendLine($"  public {spanPrefix}Span<{elementTypeName}> Slice(int start, int length)");
     sb.AppendLine("  {");
-    sb.AppendLine(
-      "    if((uint)start > Length || (uint)length > Length - start) throw new ArgumentOutOfRangeException(nameof(start));");
-    sb.AppendLine(model.IsReadonlyStruct
-      ? "    return CreateReadOnlySpan(in this[start], length);"
-      : "    return CreateSpan(ref this[start], length);");
+    // 与 Span.Slice 语义一致：Slice(Length, 0) 返回空切片而不是抛 IndexOutOfRange，
+    // 越界时 ParamName 指向真正失败的参数（start / length）。BCL 已给出正确行为，直接复用。
+    sb.AppendLine("    return AsSpan().Slice(start, length);");
     sb.AppendLine("  }");
     sb.AppendLine();
 
+    // additive 扩展 API：唯一分支点，包住一个独立方法。
+    if (model.GenerateExtendedApi)
+    {
+      EmitExtendedApi(sb, model, elementSize);
+    }
+
     sb.AppendLine("}");
-    if (!model.IsGlobalNamespace) sb.AppendLine("}");
-    sb.AppendLine("#pragma warning restore");
-    return StringBuilderPool.Return(sb);
+    if (!isGlobalNamespace)
+    {
+      sb.AppendLine("}");
+    }
+
+    sb.AppendLine("#pragma warning restore CS1591");
+    return sb.ToString();
   }
 
-  /// <summary>
-  ///   P3.2：1 字节基元元素（byte/sbyte/bool）与字节序无关，可走整块拷贝/直接下标特化路径。
-  /// </summary>
-  private static bool IsSingleByteElementType(ArrayModel model)
-    => model.IsBaseType && !model.IsEnumType && model.ElementSize == 1;
+  /// <summary>additive 扩展 API 的唯一入口，由 <see cref="Emit" /> 中的单个 <c>if</c> 调用。</summary>
+  /// <remarks>关闭开关时既有发射逻辑不受影响，产物与无扩展 API 时逐字节一致。</remarks>
+  private static void EmitExtendedApi(StringBuilder sb, ArrayModel model, int elementSize)
+  {
+    var structName = model.StructName;
+    var elementTypeName = model.ElementTypeName;
+    var length = model.Length;
+    var mode = model.Mode;
+    var enumName = BigAndSmallEndianEncodingModeEnum;
+    var sizeOf = $"Unsafe.SizeOf<{structName}>()";
 
-  /// <summary>
-  ///   P3.2：生成从字节缓冲读取 1 字节元素的表达式（bool/sbyte 需要显式转换）。
-  /// </summary>
-  private static string SingleByteReadExpression(string elementTypeName, int offset)
-    => elementTypeName switch
+    // 全限定名：生成文件的 using 集合固定，新增功能不引入新 using。
+    const string PoolType = "Sb.Extensions.System.Buffers.SbArrayPool";
+    const string PooledType = "Sb.Extensions.System.PooledBytes";
+
+    var isBaseType = model.IsBaseType;
+
+    // 非抛异常读取
+    sb.AppendLine();
+    sb.AppendLine("  /// <summary>尝试从字节数据构造；长度不足时返回 <see langword=\"false\" /> 而不抛异常。</summary>");
+    sb.AppendLine("  /// <param name=\"data\">字节数据。</param>");
+    sb.AppendLine("  /// <param name=\"value\">构造结果；失败时为默认值。</param>");
+    sb.AppendLine("  /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine(
+      $"  public static bool TryRead(ReadOnlySpan<byte> data, out {structName} value, {enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("  {");
+    sb.AppendLine($"    if (data.Length < {sizeOf})");
+    sb.AppendLine("    {");
+    sb.AppendLine("      value = default;");
+    sb.AppendLine("      return false;");
+    sb.AppendLine("    }");
+    sb.AppendLine();
+    sb.AppendLine($"    value = new {structName}(data, mode);");
+    sb.AppendLine("    return true;");
+    sb.AppendLine("  }");
+    sb.AppendLine();
+
+    // 非抛异常写出
+    sb.AppendLine("  /// <summary>尝试写出到目标缓冲；长度不足时返回 <see langword=\"false\" /> 而不抛异常。</summary>");
+    sb.AppendLine("  /// <param name=\"span\">目标缓冲。</param>");
+    sb.AppendLine("  /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine($"  public bool TryWriteTo(Span<byte> span, {enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("  {");
+    sb.AppendLine($"    if (span.Length < {sizeOf})");
+    sb.AppendLine("    {");
+    sb.AppendLine("      return false;");
+    sb.AppendLine("    }");
+    sb.AppendLine();
+    sb.AppendLine("    WriteTo(span, mode);");
+    sb.AppendLine("    return true;");
+    sb.AppendLine("  }");
+    sb.AppendLine();
+
+    // 池化写出
+    sb.AppendLine("  /// <summary>");
+    sb.AppendLine("  ///   写出到池化缓冲；调用方负责释放返回的句柄。");
+    sb.AppendLine("  /// </summary>");
+    sb.AppendLine("  /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine("  /// <returns>池化缓冲句柄（其 Length 为有效负载长度，可能小于租借长度）。</returns>");
+    sb.AppendLine($"  public {PooledType} ToPooledBytes({enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("  {");
+    sb.AppendLine($"    var buffer = {PoolType}.Rent({sizeOf});");
+    sb.AppendLine("    WriteTo(buffer, mode);");
+    sb.AppendLine($"    return new {PooledType}(buffer, {sizeOf});");
+    sb.AppendLine("  }");
+
+    // 可读写零拷贝视图
+    sb.AppendLine();
+    sb.AppendLine("  /// <summary>");
+    sb.AppendLine($"  ///   零拷贝可读写视图：直接在本缓冲区上原地读写 {length} 个 <c>{elementTypeName}</c> 元素。");
+    sb.AppendLine("  /// </summary>");
+    sb.AppendLine("  public ref struct View");
+    sb.AppendLine("  {");
+    sb.AppendLine("    private Span<byte> __buffer;");
+    sb.AppendLine();
+    sb.AppendLine("    private View(Span<byte> buffer) => __buffer = buffer;");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>尝试创建视图；缓冲长度不足时返回 <see langword=\"false\" /> 而不抛异常。</summary>");
+    sb.AppendLine("    /// <param name=\"buffer\">底层字节缓冲。</param>");
+    sb.AppendLine("    /// <param name=\"view\">创建的视图。</param>");
+    sb.AppendLine("    public static bool TryCreate(Span<byte> buffer, out View view)");
+    sb.AppendLine("    {");
+    sb.AppendLine($"      if (buffer.Length < {sizeOf})");
+    sb.AppendLine("      {");
+    sb.AppendLine("        view = default;");
+    sb.AppendLine("        return false;");
+    sb.AppendLine("      }");
+    sb.AppendLine();
+    sb.AppendLine("      view = new View(buffer);");
+    sb.AppendLine("      return true;");
+    sb.AppendLine("    }");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>元素个数。</summary>");
+    sb.AppendLine($"    public int Length => {length};");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>单元素字节数。</summary>");
+    sb.AppendLine($"    public int ElementSize => {elementSize};");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>底层原始字节（长度等于整个负载）。</summary>");
+    sb.AppendLine($"    public Span<byte> RawBytes => __buffer[..{sizeOf}];");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>");
+    sb.AppendLine("    ///   本机字节序下的零拷贝元素视图。");
+    sb.AppendLine("    ///   <para>");
+    sb.AppendLine("    ///     ⚠️ 仅当缓冲内容为**默认编码模式**且 <c>BitConverter.IsLittleEndian</c> 时语义正确；");
+    sb.AppendLine("    ///     其他编码模式请用 <c>Get</c>/<c>Set</c>。");
+    sb.AppendLine("    ///   </para>");
+    sb.AppendLine("    /// </summary>");
+    sb.AppendLine(
+      $"    public Span<{elementTypeName}> AsNativeSpan() => MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]);");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>按指定编码模式读取单个元素（零分配）。</summary>");
+    sb.AppendLine("    /// <param name=\"index\">元素下标。</param>");
+    sb.AppendLine("    /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine("    /// <exception cref=\"ArgumentOutOfRangeException\">下标越界。</exception>");
+    sb.AppendLine($"    public {elementTypeName} Get(int index, {enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("    {");
+    sb.AppendLine($"      if ((uint)index >= {length})");
+    sb.AppendLine("      {");
+    sb.AppendLine("        throw new ArgumentOutOfRangeException(nameof(index));");
+    sb.AppendLine("      }");
+    sb.AppendLine();
+    if (isBaseType)
     {
-      "bool" => $"data[{offset}] != 0",
-      "sbyte" => $"unchecked((sbyte)data[{offset}])",
-      _ => $"data[{offset}]",
-    };
+      sb.AppendLine($"      return __buffer.Slice(index * {elementSize}, {elementSize}).ToT<{elementTypeName}>(mode);");
+    }
+    else
+    {
+      sb.AppendLine($"      var value = default({elementTypeName});");
+      sb.AppendLine($"      value.ReadFromBytes(__buffer.Slice(index * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("      return value;");
+    }
+
+    sb.AppendLine("    }");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>按指定编码模式写入单个元素（零分配）。</summary>");
+    sb.AppendLine("    /// <param name=\"index\">元素下标。</param>");
+    sb.AppendLine("    /// <param name=\"value\">写入值。</param>");
+    sb.AppendLine("    /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine("    /// <exception cref=\"ArgumentOutOfRangeException\">下标越界。</exception>");
+    sb.AppendLine($"    public void Set(int index, {elementTypeName} value, {enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("    {");
+    sb.AppendLine($"      if ((uint)index >= {length})");
+    sb.AppendLine("      {");
+    sb.AppendLine("        throw new ArgumentOutOfRangeException(nameof(index));");
+    sb.AppendLine("      }");
+    sb.AppendLine();
+    if (isBaseType)
+    {
+      // 方向易错：`Span<byte>.WriteTo<T>(ref T destination, mode)` 是从 span 读入 destination；
+      // 把元素写入 span 要用 value 作接收者的重载（与容器 WriteTo 路径同形）。
+      sb.AppendLine(
+        $"      value.WriteTo<{elementTypeName}>(__buffer.Slice(index * {elementSize}, {elementSize}), mode);");
+    }
+    else
+    {
+      // 自定义元素的写站点不带显式类型实参（见类文档）。
+      sb.AppendLine($"      value.WriteTo(__buffer.Slice(index * {elementSize}, {elementSize}), mode);");
+    }
+
+    sb.AppendLine("    }");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>");
+    sb.AppendLine("    ///   把本视图缓冲按编码模式**解码**到本机布局的目标缓冲");
+    sb.AppendLine("    ///   （等价于容器的 <c>ReadFromBytes</c>，复用运行时整体路径）。");
+    sb.AppendLine("    /// </summary>");
+    sb.AppendLine("    /// <param name=\"destination\">目标缓冲（长度不小于 <c>Unsafe.SizeOf&lt;T&gt;()</c>）。</param>");
+    sb.AppendLine("    /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine($"    public void CopyTo(Span<byte> destination, {enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("    {");
+    if (isBaseType)
+    {
+      sb.AppendLine(
+        $"      WriteBulk<{elementTypeName}>(MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]), destination, {elementSize}, mode);");
+    }
+    else
+    {
+      sb.AppendLine($"      var items = MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]);");
+      sb.AppendLine($"      for (var i = 0; i < {length}; i++)");
+      sb.AppendLine("      {");
+      sb.AppendLine($"        items[i].WriteTo(destination.Slice(i * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("      }");
+    }
+
+    sb.AppendLine("    }");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>");
+    sb.AppendLine("    ///   把**本机布局**的源负载按编码模式**编码**进本视图缓冲");
+    sb.AppendLine("    ///   （等价于容器的 <c>WriteTo</c>，复用运行时整体路径）。");
+    sb.AppendLine("    /// </summary>");
+    sb.AppendLine("    /// <param name=\"source\">源负载（本机布局）。</param>");
+    sb.AppendLine("    /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine($"    public void CopyFrom(ReadOnlySpan<byte> source, {enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("    {");
+    if (isBaseType)
+    {
+      sb.AppendLine(
+        $"      ReadBulk(source, MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]), {elementSize}, mode);");
+    }
+    else
+    {
+      sb.AppendLine($"      var items = MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]);");
+      sb.AppendLine($"      for (var i = 0; i < {length}; i++)");
+      sb.AppendLine("      {");
+      sb.AppendLine(
+        $"        items[i] = default; items[i].ReadFromBytes(source.Slice(i * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("      }");
+    }
+
+    sb.AppendLine("    }");
+    sb.AppendLine("  }");
+
+    // 只读零拷贝视图
+    sb.AppendLine();
+    sb.AppendLine("  /// <summary>");
+    sb.AppendLine($"  ///   零拷贝只读视图：在只读缓冲上原地解析 {length} 个 <c>{elementTypeName}</c> 元素。");
+    sb.AppendLine("  /// </summary>");
+    sb.AppendLine("  public readonly ref struct ReadOnlyView");
+    sb.AppendLine("  {");
+    sb.AppendLine("    private readonly ReadOnlySpan<byte> __buffer;");
+    sb.AppendLine();
+    sb.AppendLine("    private ReadOnlyView(ReadOnlySpan<byte> buffer) => __buffer = buffer;");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>尝试创建只读视图；缓冲长度不足时返回 <see langword=\"false\" /> 而不抛异常。</summary>");
+    sb.AppendLine("    /// <param name=\"buffer\">底层只读字节缓冲。</param>");
+    sb.AppendLine("    /// <param name=\"view\">创建的视图。</param>");
+    sb.AppendLine("    public static bool TryCreate(ReadOnlySpan<byte> buffer, out ReadOnlyView view)");
+    sb.AppendLine("    {");
+    sb.AppendLine($"      if (buffer.Length < {sizeOf})");
+    sb.AppendLine("      {");
+    sb.AppendLine("        view = default;");
+    sb.AppendLine("        return false;");
+    sb.AppendLine("      }");
+    sb.AppendLine();
+    sb.AppendLine("      view = new ReadOnlyView(buffer);");
+    sb.AppendLine("      return true;");
+    sb.AppendLine("    }");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>元素个数。</summary>");
+    sb.AppendLine($"    public int Length => {length};");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>单元素字节数。</summary>");
+    sb.AppendLine($"    public int ElementSize => {elementSize};");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>底层原始字节（长度等于整个负载）。</summary>");
+    sb.AppendLine($"    public ReadOnlySpan<byte> RawBytes => __buffer[..{sizeOf}];");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>");
+    sb.AppendLine("    ///   本机字节序下的零拷贝元素视图。");
+    sb.AppendLine("    ///   <para>");
+    sb.AppendLine("    ///     ⚠️ 仅当缓冲内容为**默认编码模式**且 <c>BitConverter.IsLittleEndian</c> 时语义正确；");
+    sb.AppendLine("    ///     其他编码模式请用 <c>Get</c>。");
+    sb.AppendLine("    ///   </para>");
+    sb.AppendLine("    /// </summary>");
+    sb.AppendLine(
+      $"    public ReadOnlySpan<{elementTypeName}> AsNativeSpan() => MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]);");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>按指定编码模式读取单个元素（零分配）。</summary>");
+    sb.AppendLine("    /// <param name=\"index\">元素下标。</param>");
+    sb.AppendLine("    /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine("    /// <exception cref=\"ArgumentOutOfRangeException\">下标越界。</exception>");
+    sb.AppendLine($"    public {elementTypeName} Get(int index, {enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("    {");
+    sb.AppendLine($"      if ((uint)index >= {length})");
+    sb.AppendLine("      {");
+    sb.AppendLine("        throw new ArgumentOutOfRangeException(nameof(index));");
+    sb.AppendLine("      }");
+    sb.AppendLine();
+    if (isBaseType)
+    {
+      sb.AppendLine($"      return __buffer.Slice(index * {elementSize}, {elementSize}).ToT<{elementTypeName}>(mode);");
+    }
+    else
+    {
+      sb.AppendLine($"      var value = default({elementTypeName});");
+      sb.AppendLine($"      value.ReadFromBytes(__buffer.Slice(index * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("      return value;");
+    }
+
+    sb.AppendLine("    }");
+    sb.AppendLine();
+    sb.AppendLine("    /// <summary>");
+    sb.AppendLine("    ///   把本视图缓冲按编码模式**解码**到本机布局的目标缓冲");
+    sb.AppendLine("    ///   （等价于容器的 <c>ReadFromBytes</c>）。");
+    sb.AppendLine("    /// </summary>");
+    sb.AppendLine("    /// <param name=\"destination\">目标缓冲（长度不小于 <c>Unsafe.SizeOf&lt;T&gt;()</c>）。</param>");
+    sb.AppendLine("    /// <param name=\"mode\">编码模式。</param>");
+    sb.AppendLine($"    public void CopyTo(Span<byte> destination, {enumName} mode = ({enumName}){mode})");
+    sb.AppendLine("    {");
+    if (isBaseType)
+    {
+      sb.AppendLine(
+        $"      WriteBulk<{elementTypeName}>(MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]), destination, {elementSize}, mode);");
+    }
+    else
+    {
+      sb.AppendLine($"      var items = MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]);");
+      sb.AppendLine($"      for (var i = 0; i < {length}; i++)");
+      sb.AppendLine("      {");
+      sb.AppendLine($"        items[i].WriteTo(destination.Slice(i * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("      }");
+    }
+
+    sb.AppendLine("    }");
+    sb.AppendLine("  }");
+  }
+
+  /// <summary>按元素尺寸取 <c>StructLayout.Pack</c>（与原实现一致：取 elementSize 的最大 2 的幂因子，上限 128）。</summary>
+  private static int ComputePack(int elementSize)
+  {
+    if (elementSize % 128 == 0)
+    {
+      return 128;
+    }
+
+    if (elementSize % 64 == 0)
+    {
+      return 64;
+    }
+
+    if (elementSize % 32 == 0)
+    {
+      return 32;
+    }
+
+    if (elementSize % 16 == 0)
+    {
+      return 16;
+    }
+
+    if (elementSize % 8 == 0)
+    {
+      return 8;
+    }
+
+    if (elementSize % 4 == 0)
+    {
+      return 4;
+    }
+
+    return elementSize % 2 == 0 ? 2 : 1;
+  }
 }

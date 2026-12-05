@@ -20,7 +20,7 @@ public abstract class Singleton<T> where T : Singleton<T>
   protected AsyncLock AsyncLocker { get; } = new();
 
 #if NET9_0_OR_GREATER
-  /// <summary>同步锁，用于保护单例内共享状态（BCL 的 <see cref="System.Threading.Lock" />）。</summary>
+  /// <summary>同步锁，用于保护单例内共享状态（BCL 的 <see cref="global::System.Threading.Lock" />）。</summary>
   protected Lock Locker { get; } = new();
 #endif
 

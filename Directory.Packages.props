@@ -9,9 +9,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Roslyn / 生成器 -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.3.4" />
+    <!-- Roslyn / 生成器（4.8 / 4.3 为兼容层项目经 VersionOverride 钉版） -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
 
     <!-- Sb.Extensions 运行时依赖 -->
     <PackageVersion Include="CommunityToolkit.Diagnostics" Version="8.4.2" />

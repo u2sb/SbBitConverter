@@ -1,103 +1,145 @@
+using System;
+using System.Threading;
+using System.Linq;
+using System.Text;
+using SbBitConverter.SourceGenerator.Emitting;
+using SbBitConverter.SourceGenerator.Modeling;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
-using static SbBitConverter.SourceGenerator.Modeling.ModelConstants;
+using static SbBitConverter.SourceGenerator.ConstTable;
 
 namespace SbBitConverter.SourceGenerator;
 
-/// <summary>
-///   <c>[SbBitConverterArray]</c> / <c>[SbBitConverterStruct]</c> 的增量源生成器。
-///   <para>
-///     本类型只做管线装配；语义分析在 <c>Modeling</c>，文本生成在 <c>Emitting</c>。
-///   </para>
-///   <remarks>
-///     增量性要点：
-///     <list type="bullet">
-///       <item>用 <c>ForAttributeWithMetadataName</c> 按特性全名在语法层索引，不再对每个候选做全量语义分析。</item>
-///       <item>建模分两阶段：transform 产出值可比较的 Candidate（含诊断），Combine 指针宽度后
-///         Complete 出最终模型 —— 绝不让 <c>GeneratorSyntaxContext</c> / <c>Compilation</c> /
-///         符号进入可缓存输出，否则缓存永不命中。</item>
-///       <item>平台指针宽度投影为 int 参与缓存；Platform 不变时该步骤输出 Unchanged，下游不重跑。</item>
-///       <item>诊断随候选一起进入管线，缓存命中时会被重放（Roslyn 的增量输出缓存包含诊断）。</item>
-///     </list>
-///   </remarks>
-/// </summary>
+/// <summary>SbBitConverterArray / SbBitConverterStruct 增量源生成器：只装配 pipeline。</summary>
+/// <remarks>语义分析在 <c>Modeling</c>、文本生成在 <c>Emitting</c>；transform 输出值可比较的 record，不把 Compilation 带进模型；平台投影为 <see cref="PlatformInfo" />。</remarks>
 [Generator]
 public sealed class SbStructGenerator : IIncrementalGenerator
 {
   /// <inheritdoc />
   public void Initialize(IncrementalGeneratorInitializationContext context)
   {
-    // 平台指针宽度：投影为 int（可比较），替代把 Compilation 带进模型
-    var pointerSize = context.CompilationProvider
-      .Select(static (compilation, _) => Utils.GetPointerSize(compilation.Options.Platform))
+    // 平台信息：投影为值 record（可比较），替代把 Compilation 带进模型
+    var platform = context.CompilationProvider
+      .Select(static (compilation, _) => Utils.GetPlatformInfo(compilation.Options.Platform))
       .WithTrackingName(PointerSizeTrackingName);
 
-    // 第一阶段：语法层索引 + 符号解码（可比较 Candidate）
-    var arrayCandidates = context.SyntaxProvider
+    var arrayResults = context.SyntaxProvider
       .ForAttributeWithMetadataName(
-        ConstTable.SbBitConverterArrayAttributeName,
-        static (node, _) => node is StructDeclarationSyntax,
-        static (ctx, _) => Modeling.ArrayModelBuilder.TryBuild(
-          (INamedTypeSymbol)ctx.TargetSymbol, ctx.Attributes[0]))
-      .WithTrackingName(ArrayCandidateTrackingName);
-
-    var structCandidates = context.SyntaxProvider
-      .ForAttributeWithMetadataName(
-        ConstTable.SbBitConverterStructAttributeName,
-        static (node, _) => node is StructDeclarationSyntax,
-        static (ctx, _) => Modeling.StructModelBuilder.TryBuild(
-          (INamedTypeSymbol)ctx.TargetSymbol, ctx.Attributes[0]))
-      .WithTrackingName(StructCandidateTrackingName);
-
-    // 第二阶段：结合指针宽度补全尺寸（输出可比较的 BuildResult）
-    var arrayResults = arrayCandidates
-      .Combine(pointerSize)
-      .Select(static (pair, _) =>
-        pair.Left.Model is { } candidate
-          ? Modeling.ArrayModelBuilder.Complete(candidate, pair.Right)
-          : new Modeling.BuildResult<Modeling.ArrayModel>(null, pair.Left.Diagnostics))
+        SbBitConverterArrayAttributeName,
+        static (node, _) => IsContainerDeclaration(node),
+        static (ctx, cancellationToken) => Guarded(
+          () => ArrayModelBuilder.TryBuild(
+            (INamedTypeSymbol)ctx.TargetSymbol,
+            ctx.Attributes.FirstOrDefault(),
+            cancellationToken),
+          ctx.TargetNode.GetLocation(),
+          ctx.TargetSymbol.Name))
+      .Where(static result => result is not null)
+      .Select(static (result, _) => result!)
       .WithTrackingName(ArrayModelTrackingName);
 
-    var structResults = structCandidates
-      .Combine(pointerSize)
-      .Select(static (pair, _) =>
-        pair.Left.Model is { } candidate
-          ? Modeling.StructModelBuilder.Complete(candidate, pair.Right)
-          : new Modeling.BuildResult<Modeling.StructModel>(null, pair.Left.Diagnostics))
+    var structResults = context.SyntaxProvider
+      .ForAttributeWithMetadataName(
+        SbBitConverterStructAttributeName,
+        static (node, _) => IsContainerDeclaration(node),
+        static (ctx, cancellationToken) => Guarded(
+          () => StructModelBuilder.TryBuild(
+            (INamedTypeSymbol)ctx.TargetSymbol,
+            ctx.Attributes.FirstOrDefault(),
+            cancellationToken),
+          ctx.TargetNode.GetLocation(),
+          ctx.TargetSymbol.Name))
+      .Where(static result => result is not null)
+      .Select(static (result, _) => result!)
       .WithTrackingName(StructModelTrackingName);
 
-    // 输出
-    context.RegisterSourceOutput(arrayResults, static (spc, result) =>
+    context.RegisterSourceOutput(arrayResults.Combine(platform), static (spc, pair) =>
     {
-      foreach (var diagnostic in result.Diagnostics)
+      foreach (var diagnostic in pair.Left.Diagnostics)
       {
         spc.ReportDiagnostic(diagnostic.ToDiagnostic());
       }
 
-      if (result.Model is not { } model)
+      if (pair.Left.Model is not { } model)
       {
         return;
       }
 
-      spc.AddSource(model.HintName, SourceText.From(
-        Emitting.ArrayEmitter.Emit(model), System.Text.Encoding.UTF8));
+      ReportPointerWidthDiagnostic(spc, pair.Right, model.UsesPointerWidth, model.StructName, model.TypeLocation);
+      spc.AddSource(model.HintName, SourceText.From(ArrayEmitter.Emit(model, pair.Right.PointerSize), Encoding.UTF8));
     });
 
-    context.RegisterSourceOutput(structResults, static (spc, result) =>
+    context.RegisterSourceOutput(structResults.Combine(platform), static (spc, pair) =>
     {
-      foreach (var diagnostic in result.Diagnostics)
+      foreach (var diagnostic in pair.Left.Diagnostics)
       {
         spc.ReportDiagnostic(diagnostic.ToDiagnostic());
       }
 
-      if (result.Model is not { } model)
+      if (pair.Left.Model is not { } model)
       {
         return;
       }
 
-      spc.AddSource(model.HintName, SourceText.From(
-        Emitting.StructEmitter.Emit(model), System.Text.Encoding.UTF8));
+      ReportPointerWidthDiagnostic(spc, pair.Right, model.UsesPointerWidth, model.StructName, model.TypeLocation);
+      spc.AddSource(model.HintName, SourceText.From(StructEmitter.Emit(model, pair.Right.PointerSize), Encoding.UTF8));
     });
+  }
+
+  /// <summary>容器目标声明谓词：除普通 <c>struct</c> 外，同时放行 <c>record struct</c>。</summary>
+  private static bool IsContainerDeclaration(SyntaxNode node)
+    => node is StructDeclarationSyntax
+       || (node is RecordDeclarationSyntax record
+           && record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword));
+
+  /// <summary><c>AnyCpu</c> 编译下使用了指针宽度类型时报 SBBIT0015（Info）。</summary>
+  /// <remarks>在输出时报告，因为是否 AnyCpu 来自 <c>Compilation</c>，不能进 transform 的缓存键。</remarks>
+  private static void ReportPointerWidthDiagnostic(
+    SourceProductionContext context,
+    PlatformInfo platform,
+    bool usesPointerWidth,
+    string typeName,
+    LocationInfo? typeLocation)
+  {
+    if (!platform.IsAnyCpu || !usesPointerWidth)
+    {
+      return;
+    }
+
+    context.ReportDiagnostic(DiagnosticInfo.Create(
+      DiagnosticDescriptors.PointerWidthRuntimeDetermined,
+      typeLocation?.ToLocation(),
+      typeName).ToDiagnostic());
+  }
+
+  /// <summary>
+  ///   隔离生成器自身异常：单个类型失败只报 SBBIT0013，其余类型照常生成。
+  ///   <para><see cref="OperationCanceledException" /> 必须穿透，不能被兜底吞掉。</para>
+  /// </summary>
+  private static BuildResult<T> Guarded<T>(
+    Func<BuildResult<T>> body,
+    Location? location,
+    string typeName)
+    where T : class
+  {
+    try
+    {
+      return body();
+    }
+    catch (OperationCanceledException)
+    {
+      throw;
+    }
+    catch (Exception exception) when (exception is not OutOfMemoryException)
+    {
+      return BuildResult<T>.From(null, DiagnosticInfo.Create(
+        DiagnosticDescriptors.GeneratorInternalError,
+        location,
+        typeName,
+        exception.GetType().Name,
+        exception.Message));
+    }
   }
 }

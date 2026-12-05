@@ -3,24 +3,35 @@ using SbBitConverter.SourceGenerator.Tests.Infrastructure;
 namespace SbBitConverter.SourceGenerator.Tests;
 
 /// <summary>
-///   双分支等价性测试：4.3 与 4.8 两个源生成器对同一输入必须产出完全一致的代码。
+///   三分支等价性测试：最新 Roslyn / 4.8 / 4.3 三个生成器构建对同一输入必须产出完全一致的代码。
 /// </summary>
 public class BranchEquivalenceTests
 {
-  [Fact]
-  public void Both_Branches_Produce_Identical_Output_For_Models()
+  private static void AssertIdentical(GeneratorTestHost.GeneratorBranch left, GeneratorTestHost.GeneratorBranch right, string source)
   {
-    var gen48 = GeneratorTestHost.RunOnce(GeneratorTestHost.GeneratorBranch.Roslyn48, GeneratorTestHost.ModelsSource)
-      .GeneratedSources();
-    var gen43 = GeneratorTestHost.RunOnce(GeneratorTestHost.GeneratorBranch.Roslyn43, GeneratorTestHost.ModelsSource)
-      .GeneratedSources();
+    var leftOutput = GeneratorTestHost.RunOnce(left, source).GeneratedSources();
+    var rightOutput = GeneratorTestHost.RunOnce(right, source).GeneratedSources();
 
-    Assert.Equal(gen48.Keys, gen43.Keys);
+    Assert.Equal(leftOutput.Keys, rightOutput.Keys);
 
-    foreach (var (name, source) in gen48)
+    foreach (var (name, text) in leftOutput)
     {
-      Assert.True(gen43.TryGetValue(name, out var other), $"4.3 分支缺少生成文件：{name}");
-      Assert.True(source == other, $"两分支产物不一致：{name}");
+      Assert.True(rightOutput.TryGetValue(name, out var other), $"{right} 分支缺少生成文件：{name}");
+      Assert.True(text == other, $"两分支产物不一致：{name}");
     }
+  }
+
+  [Fact]
+  public void Three_Branches_Produce_Identical_Output_For_Models()
+  {
+    AssertIdentical(GeneratorTestHost.GeneratorBranch.Latest, GeneratorTestHost.GeneratorBranch.Roslyn48, GeneratorTestHost.ModelsSource);
+    AssertIdentical(GeneratorTestHost.GeneratorBranch.Latest, GeneratorTestHost.GeneratorBranch.Roslyn43, GeneratorTestHost.ModelsSource);
+  }
+
+  [Fact]
+  public void Three_Branches_Produce_Identical_Output_For_DataSheet()
+  {
+    AssertIdentical(GeneratorTestHost.GeneratorBranch.Latest, GeneratorTestHost.GeneratorBranch.Roslyn48, GeneratorTestHost.DataSheetFrameSource);
+    AssertIdentical(GeneratorTestHost.GeneratorBranch.Latest, GeneratorTestHost.GeneratorBranch.Roslyn43, GeneratorTestHost.DataSheetFrameSource);
   }
 }

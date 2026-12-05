@@ -12,7 +12,7 @@ namespace Sb.Extensions.System;
 /// <summary>
 ///   大小端编码方式
 /// </summary>
-public enum BigAndSmallEndianEncodingMode : byte
+public enum BigAndSmallEndianEncodingMode
 {
   /// <summary>
   ///   小端模式

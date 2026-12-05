@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Roslyn 4.3 API 分支：与 4.8 分支代码同构（共享逻辑经文件镜像维护）。
-       CPM 默认版本为 4.8.0，此处用 VersionOverride 钉住 4.3.1。 -->
+  <!-- Roslyn 4.3 兼容层：源码链接自主工程，仅钉住 4.3.1 编译（FAWMN 的最低可用版本）。
+       共享源码保持 C# 11 兼容，LangVersion 用 11 而非 12。 -->
 
   <PropertyGroup>
     <AssemblyName>SbBitConverter.SourceGenerator</AssemblyName>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <LangVersion>12</LangVersion>
+    <LangVersion>11</LangVersion>
     <Nullable>enable</Nullable>
     <AnalyzerLanguage>cs</AnalyzerLanguage>
     <IncludeBuildOutput>false</IncludeBuildOutput>
@@ -19,32 +19,18 @@
     <NoWarn>$(NoWarn);RS1033</NoWarn>
   </PropertyGroup>
 
-  <!-- 分析器发布跟踪（消除 RS2008），使诊断的增删改可被追踪 -->
   <ItemGroup>
-    <AdditionalFiles Include="Abstractions\AnalyzerReleases.Shipped.md"/>
-    <AdditionalFiles Include="Abstractions\AnalyzerReleases.Unshipped.md"/>
+    <Compile Include="..\SbBitConverter.SourceGenerator\**\*.cs" Exclude="..\SbBitConverter.SourceGenerator\obj\**;..\SbBitConverter.SourceGenerator\bin\**" />
+    <AdditionalFiles Include="..\SbBitConverter.SourceGenerator\Abstractions\*.md" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.3.1" />
-    <!-- 显式钉住分析器版本，避免随 CSharp 包的 nuspec 传递依赖漂移 -->
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 
-  <!-- 供生成器测试程序集访问 internal 模型层（纯数据单测） -->
   <ItemGroup>
     <InternalsVisibleTo Include="SbBitConverter.SourceGenerator.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="..\icons\avatar.png">
-      <Pack>True</Pack>
-      <PackagePath>\</PackagePath>
-    </None>
-    <None Include="..\README.md">
-      <Pack>True</Pack>
-      <PackagePath>\</PackagePath>
-    </None>
   </ItemGroup>
 
 </Project>

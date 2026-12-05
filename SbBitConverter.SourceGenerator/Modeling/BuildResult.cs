@@ -1,19 +1,10 @@
-using System.Collections.Immutable;
 using System.Linq;
+using System.Collections.Immutable;
 
 namespace SbBitConverter.SourceGenerator.Modeling;
 
-/// <summary>
-///   建模结果：可能为 <see langword="null" /> 的模型 + 需要报告的诊断。
-///   <para>
-///     不直接返回 <c>T?</c> 的原因：存在「既不产出模型、又必须报告诊断」的情况
-///     （如结构体没有任何 [FieldOffset] 字段）。诊断必须随模型一起进入增量管线，
-///     才会在缓存命中时被重放。
-///   </para>
-/// </summary>
-/// <typeparam name="T">模型类型。</typeparam>
-/// <param name="Model">模型；为 <see langword="null" /> 表示不生成代码。</param>
-/// <param name="Diagnostics">需要报告的诊断。</param>
+/// <summary>建模结果：可能为 <see langword="null" /> 的模型加需要报告的诊断；<c>Model</c> 为 <see langword="null" /> 表示不生成代码。</summary>
+/// <remarks>不直接返回 <c>T?</c>，因为存在既不产出模型又必须报告诊断的情况（如 SBBIT0003、SBBIT0004）；诊断随模型进入增量管线，缓存命中时才会被重放。</remarks>
 internal sealed record BuildResult<T>(T? Model, EquatableArray<DiagnosticInfo> Diagnostics)
   where T : class
 {

@@ -20,4 +20,9 @@ public class SbBitConverterStructAttribute : Attribute
   ///   编码方式
   /// </summary>
   public BigAndSmallEndianEncodingMode BigAndSmallEndianEncodingMode { get; }
+
+  /// <summary>
+  ///   是否生成扩展 API（TryRead / TryWriteTo / ToPooledBytes / View 只读视图），默认不生成
+  /// </summary>
+  public bool GenerateExtendedApi { get; set; }
 }
