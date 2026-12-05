@@ -1,4 +1,3 @@
-// Ported from 参考/Best.Extensions.Tests (Best.Extensions)
 using System.Text;
 using Sb.Extensions.System;
 

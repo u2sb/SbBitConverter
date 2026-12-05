@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using CommunityToolkit.HighPerformance;
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 #region 大小端枚举
@@ -12,7 +13,7 @@ namespace Sb.Extensions.System;
 /// <summary>
 ///   大小端编码方式
 /// </summary>
-public enum BigAndSmallEndianEncodingMode : byte
+public enum BigAndSmallEndianEncodingMode
 {
   /// <summary>
   ///   小端模式
@@ -177,6 +178,66 @@ public static partial class SbBitConverter
   public static void CheckLength(byte[] data, int expectedLength)
   {
     if (data.Length < expectedLength) throw new InvalidArrayLengthException(expectedLength, data.Length);
+  }
+
+  #endregion
+
+  #region Memory 转换
+
+  /// <summary>为 <see cref="Memory{T}" /> 提供按元素类型重新解释的扩展方法。</summary>
+  /// <param name="source">源内存。</param>
+  /// <typeparam name="TFrom">源元素类型。</typeparam>
+  extension<TFrom>(in Memory<TFrom> source) where TFrom : unmanaged
+  {
+    /// <summary>零拷贝地把内存重新解释为另一种元素类型。</summary>
+    /// <typeparam name="TTo">目标元素类型。</typeparam>
+    /// <returns>共享底层存储的新 <see cref="Memory{T}" /> 视图。</returns>
+    public Memory<TTo> Cast<TTo>()
+      where TTo : unmanaged
+    {
+      if (typeof(TFrom) == typeof(TTo))
+      {
+        return (Memory<TTo>)(object)source;
+      }
+
+      return new CastMemoryManager<TFrom, TTo>(source).Memory;
+    }
+  }
+
+  /// <summary>把 <see cref="Memory{T}" /> 按元素类型重新解释的 <see cref="MemoryManager{T}" />。</summary>
+  /// <typeparam name="TFrom">源类型。</typeparam>
+  /// <typeparam name="TTo">目标类型。</typeparam>
+  /// <param name="memory">源内存。</param>
+  private sealed class CastMemoryManager<TFrom, TTo>(Memory<TFrom> memory) : MemoryManager<TTo>
+    where TFrom : unmanaged
+    where TTo : unmanaged
+  {
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+    }
+
+    /// <inheritdoc />
+    public override Span<TTo> GetSpan() => MemoryMarshal.Cast<TFrom, TTo>(memory.Span);
+
+    /// <inheritdoc />
+    public override MemoryHandle Pin(int elementIndex = 0)
+    {
+      var byteOffset = elementIndex * Unsafe.SizeOf<TTo>();
+      var shiftedOffset = Math.DivRem(byteOffset, Unsafe.SizeOf<TFrom>(), out var remainder);
+
+      if (remainder != 0)
+      {
+        throw new ArgumentException("The input index doesn't result in an aligned item access", nameof(elementIndex));
+      }
+
+      return memory[shiftedOffset..].Pin();
+    }
+
+    /// <inheritdoc />
+    public override void Unpin()
+    {
+    }
   }
 
   #endregion

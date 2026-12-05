@@ -95,19 +95,25 @@ public class AsyncLockTests
   {
     var locker = new AsyncLock();
     var innerAcquired = new TaskCompletionSource();
+    var startSecond = new TaskCompletionSource();
+
+    // 等待者先在未持锁的上下文里启动，外层持锁后再放行；
+    // Task.Run 会继承发起时的 AsyncLocal 密钥，持锁后再启动会构成伪重入
     var second = Task.Run(async () =>
     {
+      await startSecond.Task;
       await using (await locker.LockAsync()) { } // 慢路径
       innerAcquired.SetResult();
     });
 
-    await using (await locker.LockAsync())
-    {
-      await Task.Delay(50);
-      Assert.False(innerAcquired.Task.IsCompleted);
-    }
+    var outer = await locker.LockAsync();
+    startSecond.SetResult();
 
-    await innerAcquired.Task.WaitAsync(TimeSpan.FromSeconds(3)); // outer 释放后被唤醒
+    await Task.Delay(50);
+    Assert.False(innerAcquired.Task.IsCompleted);
+    outer.Dispose(); // 释放后唤醒等待者
+
+    await innerAcquired.Task.WaitAsync(TimeSpan.FromSeconds(3));
     await second;
     locker.Dispose();
   }
@@ -183,7 +189,7 @@ public class AsyncLockTests
   }
 
   [Fact]
-  public void Lock_CancelledWhileWaiting_ThrowsOperationCanceled()
+  public async Task Lock_CancelledWhileWaiting_ThrowsOperationCanceled()
   {
     var locker = new AsyncLock();
     var held = new TaskCompletionSource();
@@ -199,13 +205,13 @@ public class AsyncLockTests
       }
     });
 
-    held.Task.Wait(3000);
+    await held.Task.WaitAsync(TimeSpan.FromSeconds(3));
     using var cts = new CancellationTokenSource();
     cts.Cancel();
     Assert.ThrowsAny<OperationCanceledException>(() => locker.Lock(cts.Token));
 
     release.SetResult();
-    holder.Wait(3000);
+    await holder.WaitAsync(TimeSpan.FromSeconds(3));
     locker.Dispose();
   }
 

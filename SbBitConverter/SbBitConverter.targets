@@ -16,7 +16,8 @@
     </ItemGroup>
   </Target>
 
-  <!-- 根据 Roslyn 版本选择分包，移除不兼容的分包 -->
+  <!-- 根据宿主 Roslyn 版本选择分包，移除不兼容的分包：
+       >=5.12 → 最新层；[4.8,5.12) → 4.8；[4.3,4.8) → 4.3；<4.3 → 全部移除并警告 -->
   <Target Name="SbBitConverterRemoveAnalyzersForRoslynVersion"
           Condition="'$(CSharpCoreTargetsPath)' != ''"
           AfterTargets="ResolvePackageDependenciesForBuild;ResolveNuGetPackageAssets"
@@ -28,7 +29,8 @@
     <PropertyGroup>
       <SbBitConverterCurrentCompilerVersion>@(SbBitConverterCurrentCompilerAssemblyIdentity->'%(Version)')</SbBitConverterCurrentCompilerVersion>
       <!-- 选择最高兼容分包 -->
-      <SbBitConverterSelectedRoslynAnalyzerDirectoryName Condition="$([MSBuild]::VersionGreaterThanOrEquals($(SbBitConverterCurrentCompilerVersion), 4.8))">4.8</SbBitConverterSelectedRoslynAnalyzerDirectoryName>
+      <SbBitConverterSelectedRoslynAnalyzerDirectoryName Condition="$([MSBuild]::VersionGreaterThanOrEquals($(SbBitConverterCurrentCompilerVersion), 5.12))">5.12</SbBitConverterSelectedRoslynAnalyzerDirectoryName>
+      <SbBitConverterSelectedRoslynAnalyzerDirectoryName Condition="$([MSBuild]::VersionGreaterThanOrEquals($(SbBitConverterCurrentCompilerVersion), 4.8)) and '$([MSBuild]::VersionLessThan($(SbBitConverterCurrentCompilerVersion), 5.12))' == 'true'">4.8</SbBitConverterSelectedRoslynAnalyzerDirectoryName>
       <SbBitConverterSelectedRoslynAnalyzerDirectoryName Condition="$([MSBuild]::VersionGreaterThanOrEquals($(SbBitConverterCurrentCompilerVersion), 4.3)) and '$([MSBuild]::VersionLessThan($(SbBitConverterCurrentCompilerVersion), 4.8))' == 'true'">4.3</SbBitConverterSelectedRoslynAnalyzerDirectoryName>
       <SbBitConverterCurrentCompilerVersionIsNotNewEnough Condition="$([MSBuild]::VersionLessThan($(SbBitConverterCurrentCompilerVersion), 4.3))">true</SbBitConverterCurrentCompilerVersionIsNotNewEnough>
     </PropertyGroup>

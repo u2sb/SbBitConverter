@@ -1,4 +1,3 @@
-// Ported from 参考/Best.Extensions.Tests (Best.Extensions)
 using Sb.Extensions.System;
 
 namespace SbBitConverter.Tests.Tests;
@@ -50,7 +49,7 @@ public class BestBitConverterTests
   {
     var value = (byte)0xAB;
     var bytes = value.ToByteArray();
-    Assert.Equal(1, bytes.Length);
+    Assert.Single(bytes);
     Assert.Equal(0xAB, bytes[0]);
   }
 

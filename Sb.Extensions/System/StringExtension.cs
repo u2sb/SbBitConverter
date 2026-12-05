@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 /// <summary>

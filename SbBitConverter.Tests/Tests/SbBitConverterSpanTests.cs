@@ -299,10 +299,26 @@ public class SbBitConverterSpanTests
   }
 
   [Fact]
-  public void ApplyEndianness_OddLength_Throws()
+  public void ApplyEndianness_OddLength_WholeBufferModes_Defined()
   {
+    // DCBA/ABCD 是恒等或整段翻转，对任意长度有定义
+    Span<byte> dcba = [1, 2, 3];
+    dcba.ApplyEndianness(BigAndSmallEndianEncodingMode.DCBA);
+    Assert.Equal(new byte[] { 1, 2, 3 }, dcba.ToArray());
+
+    Span<byte> abcd = [1, 2, 3];
+    abcd.ApplyEndianness(BigAndSmallEndianEncodingMode.ABCD);
+    Assert.Equal(new byte[] { 3, 2, 1 }, abcd.ToArray());
+  }
+
+  [Fact]
+  public void ApplyEndianness_OddLength_TwoByteModes_Throws()
+  {
+    // BADC/CDAB 按 ushort 单元解释缓冲，奇长度没有定义
     Assert.Throws<ArgumentException>(
-      () => new byte[] { 1, 2, 3 }.ApplyEndianness(BigAndSmallEndianEncodingMode.ABCD));
+      () => new byte[] { 1, 2, 3 }.ApplyEndianness(BigAndSmallEndianEncodingMode.BADC));
+    Assert.Throws<ArgumentException>(
+      () => new byte[] { 1, 2, 3 }.ApplyEndianness(BigAndSmallEndianEncodingMode.CDAB));
   }
 
   [Fact]

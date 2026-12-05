@@ -15,7 +15,10 @@ public static class GeneratorTestHost
   /// <summary>生成器分支。</summary>
   public enum GeneratorBranch
   {
-    /// <summary>Roslyn 4.8 API 分支（直接引用）。</summary>
+    /// <summary>最新 Roslyn API 版本（直接引用）。</summary>
+    Latest,
+
+    /// <summary>Roslyn 4.8 API 分支（AssemblyLoadContext 加载）。</summary>
     Roslyn48,
 
     /// <summary>Roslyn 4.3 API 分支（AssemblyLoadContext 加载）。</summary>
@@ -23,7 +26,8 @@ public static class GeneratorTestHost
   }
 
   private static readonly Lazy<ImmutableArray<MetadataReference>> ReferencesLazy = new(BuildReferences);
-  private static readonly Lazy<IIncrementalGenerator> Gen43Lazy = new(LoadGen43);
+  private static readonly Lazy<IIncrementalGenerator> Gen48Lazy = new(() => LoadGenerator("Gen48"));
+  private static readonly Lazy<IIncrementalGenerator> Gen43Lazy = new(() => LoadGenerator("Gen43"));
 
   /// <summary>编译被测源码所需的元数据引用。</summary>
   public static ImmutableArray<MetadataReference> References => ReferencesLazy.Value;
@@ -31,6 +35,10 @@ public static class GeneratorTestHost
   /// <summary>与运行时测试共享的模型源码。</summary>
   public static string ModelsSource => File.ReadAllText(
     Path.Combine(AppContext.BaseDirectory, "Models", "Models.cs"));
+
+  /// <summary>硬件帧形态模型源码（覆盖字段尺寸/布局的更多真实形态）。</summary>
+  public static string DataSheetFrameSource => File.ReadAllText(
+    Path.Combine(AppContext.BaseDirectory, "Models", "DataSheetFrame.cs"));
 
   /// <summary>
   ///   与生产项目 ImplicitUsings=enable 等价的全局 using（被测模型源码依赖它）。
@@ -57,21 +65,26 @@ public static class GeneratorTestHost
       References,
       new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
 
-  /// <summary>把生成器产物加入编译，得到「源码 + 生成代码」的完整编译。</summary>
-  public static CSharpCompilation CompileWithGenerated(GeneratorBranch branch, string source)
+  /// <summary>把生成器产物加入编译，得到「源码 + 生成代码」的完整编译；source 缺省为共享模型源码。</summary>
+  public static CSharpCompilation CompileWithGenerated(GeneratorBranch branch, string? source = null)
   {
     var trees = RunOnce(branch, source).GetRunResult().Results
       .SelectMany(static r => r.GeneratedSources)
       .Select(static s => s.SyntaxTree);
-    return CreateCompilation(source).AddSyntaxTrees(trees);
+    return CreateCompilation(source ?? ModelsSource).AddSyntaxTrees(trees);
   }
+
+  /// <summary>同 <see cref="CompileWithGenerated(GeneratorBranch,string?)" />，隐含最新分支。</summary>
+  public static CSharpCompilation CompileWithGenerated(string? source)
+    => CompileWithGenerated(GeneratorBranch.Latest, source);
 
   /// <summary>创建指定分支的生成器驱动。</summary>
   public static GeneratorDriver CreateDriver(GeneratorBranch branch, bool trackSteps = false)
   {
     var generator = branch switch
     {
-      GeneratorBranch.Roslyn48 => new global::SbBitConverter.SourceGenerator.SbStructGenerator(),
+      GeneratorBranch.Latest => new global::SbBitConverter.SourceGenerator.SbStructGenerator(),
+      GeneratorBranch.Roslyn48 => Gen48Lazy.Value,
       GeneratorBranch.Roslyn43 => Gen43Lazy.Value,
       _ => throw new ArgumentOutOfRangeException(nameof(branch)),
     };
@@ -84,9 +97,17 @@ public static class GeneratorTestHost
         trackIncrementalGeneratorSteps: trackSteps));
   }
 
-  /// <summary>在给定源码上运行一次指定分支的生成器。</summary>
-  public static GeneratorDriver RunOnce(GeneratorBranch branch, string source, bool trackSteps = false)
-    => CreateDriver(branch, trackSteps).RunGenerators(CreateCompilation(source));
+  /// <summary>同 <see cref="CreateDriver(GeneratorBranch,bool)" />，隐含最新分支。</summary>
+  public static GeneratorDriver CreateDriver(bool trackSteps = false)
+    => CreateDriver(GeneratorBranch.Latest, trackSteps);
+
+  /// <summary>在给定源码上运行一次指定分支的生成器；source 缺省为共享模型源码。</summary>
+  public static GeneratorDriver RunOnce(GeneratorBranch branch, string? source = null, bool trackSteps = false)
+    => CreateDriver(branch, trackSteps).RunGenerators(CreateCompilation(source ?? ModelsSource));
+
+  /// <summary>同 <see cref="RunOnce(GeneratorBranch,string?,bool)" />，隐含最新分支。</summary>
+  public static GeneratorDriver RunOnce(string? source, bool trackSteps = false)
+    => RunOnce(GeneratorBranch.Latest, source, trackSteps);
 
   /// <summary>生成结果的「hintName → 源码文本」映射。</summary>
   public static SortedDictionary<string, string> GeneratedSources(this GeneratorDriver driver)
@@ -141,16 +162,18 @@ public static class GeneratorTestHost
 
   private static CSharpParseOptions ParseOptions => new(LanguageVersion.Preview);
 
-  /// <summary>用可回收的 AssemblyLoadContext 加载 4.3 分支生成器（与 4.8 同名程序集，不能同域加载）。</summary>
-  private static IIncrementalGenerator LoadGen43()
+  /// <summary>用可回收的 AssemblyLoadContext 加载兼容分支生成器（各分支与主程序集同名，不能同域加载）。</summary>
+  private static IIncrementalGenerator LoadGenerator(string subdirectory)
   {
-    var path = Path.Combine(AppContext.BaseDirectory, "Gen43", "SbBitConverter.SourceGenerator.dll");
-    if (!File.Exists(path)) throw new FileNotFoundException("未找到 4.3 分支生成器 DLL", path);
+    var path = Path.Combine(AppContext.BaseDirectory, subdirectory, "SbBitConverter.SourceGenerator.dll");
+    if (!File.Exists(path)) throw new FileNotFoundException($"未找到 {subdirectory} 分支生成器 DLL", path);
 
-    var context = new AssemblyLoadContext($"Gen43_{Guid.NewGuid():N}", isCollectible: true);
+    var context = new AssemblyLoadContext($"{subdirectory}_{Guid.NewGuid():N}", isCollectible: true);
     var assembly = context.LoadFromAssemblyPath(path);
+    // 程序集内有主生成器与 Singleton 生成器两个 IIncrementalGenerator 实现；等价性比较针对主管线
     var generatorType = assembly.GetTypes()
-      .Single(static t => typeof(IIncrementalGenerator).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false });
+      .Single(static t => typeof(IIncrementalGenerator).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false }
+                          && t.Name == "SbStructGenerator");
     return (IIncrementalGenerator)Activator.CreateInstance(generatorType)!;
   }
 

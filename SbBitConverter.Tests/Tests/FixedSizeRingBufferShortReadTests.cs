@@ -1,7 +1,7 @@
 // 补充覆盖：FixedSizeRingBuffer.ReadFromStream 短读场景（W5）
 using System.IO;
 using Sb.Extensions.System;
-using Sb.Extensions.System.Buffers.RingBuffers;
+using Sb.Extensions.System.Buffers;
 
 namespace SbBitConverter.Tests.Tests;
 
@@ -90,6 +90,6 @@ public class FixedSizeRingBufferShortReadTests
     var buffer = new FixedSizeRingBuffer<byte>(16);
 
     Assert.Equal(0, buffer.ReadFromStream(stream));
-    Assert.Equal(0, buffer.Count);
+    Assert.Empty(buffer);
   }
 }

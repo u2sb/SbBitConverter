@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="Sb.Extensions/Sb.Extensions.csproj" />
   <Project Path="SbBitConverter.SourceGenerator-4.3/SbBitConverter.SourceGenerator.4.3.csproj" />
+  <Project Path="SbBitConverter.SourceGenerator-4.8/SbBitConverter.SourceGenerator.4.8.csproj" />
   <Project Path="SbBitConverter.SourceGenerator/SbBitConverter.SourceGenerator.csproj" />
   <Project Path="SbBitConverter/SbBitConverter.csproj" />
   <Project Path="SbBitConverter.Tests/SbBitConverter.Tests.csproj" />

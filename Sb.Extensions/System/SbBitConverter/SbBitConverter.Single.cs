@@ -145,4 +145,64 @@ partial class SbBitConverter
       return MemoryMarshal.AsBytes(SpanExtension.CreateReadOnlySpan(in source));
     }
   }
+
+#if NET6_0_OR_GREATER
+  #region Half
+
+  extension(Half source)
+  {
+    /// <summary>
+    ///   应用大小端
+    /// </summary>
+    /// <param name="useBigEndianMode"></param>
+    /// <returns></returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Half WithEndianness(bool useBigEndianMode = false)
+    {
+      var span = source.AsReadOnlyByteSpan();
+      return span.ToT<Half>(useBigEndianMode);
+    }
+  }
+
+  /// <summary>
+  ///   Half 拓展
+  /// </summary>
+  /// <param name="source"></param>
+  extension(scoped ref Half source)
+  {
+    /// <summary>
+    ///   应用大小端
+    /// </summary>
+    /// <param name="useBigEndianMode"></param>
+    /// <returns></returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void ApplyEndianness(bool useBigEndianMode = false)
+    {
+      if (BitConverter.IsLittleEndian == useBigEndianMode)
+      {
+        var span = source.AsByteSpan();
+        span.ApplyEndianness(useBigEndianMode
+          ? BigAndSmallEndianEncodingMode.ABCD
+          : BigAndSmallEndianEncodingMode.DCBA);
+      }
+    }
+  }
+
+  /// <summary>
+  ///   Half 拓展
+  /// </summary>
+  /// <param name="source"></param>
+  extension(scoped in Half source)
+  {
+    /// <summary>
+    ///   解释为 ReadOnlyByteSpan
+    /// </summary>
+    /// <returns></returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ReadOnlySpan<byte> AsReadOnlyByteSpan() =>
+      MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in source), 1));
+  }
+
+  #endregion
+#endif
 }

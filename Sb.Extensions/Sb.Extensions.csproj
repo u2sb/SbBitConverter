@@ -4,7 +4,7 @@
        独立产出 Sb.Extensions.dll，由主包 SbBitConverter 打包时带入 lib/{tfm}。 -->
 
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;netstandard2.1;net6.0;net8.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>netstandard2.0;netstandard2.1;net6.0;net8.0;net10.0;net11.0</TargetFrameworks>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <RootNamespace>Sb.Extensions</RootNamespace>
@@ -15,6 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Diagnostics" />
     <PackageReference Include="CommunityToolkit.HighPerformance" />
     <PackageReference Include="PolySharp">
       <PrivateAssets>all</PrivateAssets>
