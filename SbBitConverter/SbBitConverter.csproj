@@ -87,6 +87,7 @@
 
 	<ItemGroup>
 		<None Include="SbBitConverter.targets" PackagePath="build" Pack="true" />
+		<None Include="..\docs\**\*.md" PackagePath="docs" Pack="true" Visible="false" />
 		<!-- 三层生成器：targets 按宿主 Roslyn 版本挑选（>=5.12 / [4.8,5.12) / [4.3,4.8)） -->
 		<None Include="..\SbBitConverter.SourceGenerator\bin\$(Configuration)\netstandard2.0\SbBitConverter.SourceGenerator.dll" PackagePath="analyzers\dotnet\roslyn5.12\cs" Pack="true" Visible="false" />
 		<None Include="..\SbBitConverter.SourceGenerator-4.8\bin\$(Configuration)\netstandard2.0\SbBitConverter.SourceGenerator.dll" PackagePath="analyzers\dotnet\roslyn4.8\cs" Pack="true" Visible="false" />

@@ -1,4 +1,3 @@
-// Ported from 参考/Best.Extensions.Tests (Best.Extensions)
 using Sb.Extensions.Singletons;
 
 namespace SbBitConverter.Tests.Tests;
