@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 /// <summary><see cref="BitSpan" /> / <see cref="ReadOnlyBitSpan" /> / <see cref="BitMemory" /> 共用的内部异常帮助。</summary>

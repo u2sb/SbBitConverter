@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Runtime.CompilerServices;
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 /// <summary>只读位视图：不拥有缓冲区，零拷贝把 <c>ReadOnlySpan&lt;byte&gt;</c> 解释为位序列，位索引固定为 LSB0。</summary>

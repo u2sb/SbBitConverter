@@ -1,4 +1,5 @@
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 /// <summary>数值读取时字段位的解释顺序（决定字段第 0 位落在结果的哪一端）。</summary>

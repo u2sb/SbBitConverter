@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections;
 using System.Runtime.CompilerServices;
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 /// <summary>可写位视图（<c>Memory&lt;byte&gt;</c> 版）：不拥有缓冲区，零拷贝把字节解释为位序列，可存入字段并跨 <c>await</c> 保存。</summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 /// <summary>把 <c>Span&lt;byte&gt;</c> / <c>ReadOnlySpan&lt;byte&gt;</c> / <c>Memory&lt;byte&gt;</c> 零拷贝解释为位视图的扩展方法。</summary>

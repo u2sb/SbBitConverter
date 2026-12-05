@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 /// <summary>按位逻辑运算种类（<see cref="BitOps" /> 内部使用）。</summary>
