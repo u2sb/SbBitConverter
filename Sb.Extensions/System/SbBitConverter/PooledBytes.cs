@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using Sb.Extensions.System.Buffers;
 
+#pragma warning disable IDE0130
 namespace Sb.Extensions.System;
 
 /// <summary>从 <see cref="SbArrayPool" /> 租出的字节缓冲句柄，携带有效负载长度。</summary>
