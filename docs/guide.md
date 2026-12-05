@@ -113,7 +113,7 @@ buffer.ReadFromStream(stream);                      // byte 专用流扩展
 
 - 位视图参数 `bool useBigEndianMode` 改为 `BitOrder` 枚举，默认语义从大端组装改为 `Lsb0`
 - `ApplyEndianness` 奇长度不再对所有模式抛出：仅 `BADC` / `CDAB` 要求偶长度
-- `BestArrayPool` 更名 `SbArrayPool`，`Return` 新增可选清零
+- 旧版 `Sb.Extensions` 中的数组池类型已更名 `SbArrayPool`，`Return` 新增可选清零
 - `AsyncLock` 重写：所有权不匹配从静默返回改为抛 `SynchronizationLockException`
 - `FixedSizeRingBuffer` 改为门面实现，命名空间从 `...Buffers.RingBuffers` 扁平化为 `...Buffers`
 - 诊断编号整体重排（旧 SBBIT0001–0007 作废），见诊断文档

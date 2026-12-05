@@ -285,7 +285,7 @@ public sealed class BitSpanBoundaryFixTests
 
 /// <summary>验证 <c>Span.ApplyEndianness</c> 的长度校验：<c>DCBA</c>/<c>ABCD</c>（恒等/整段翻转）接受奇数长度，<c>BADC</c>/<c>CDAB</c>（按 ushort 单元）对奇数长度抛异常。</summary>
 [Collection(B1FixCollections.Name)]
-public sealed class BestBitConverterEndiannessFixTests
+public sealed class SbBitConverterEndiannessFixTests
 {
   /// <summary>3 字节结构：修复前 DCBA 也会抛 <see cref="ArgumentException" />。</summary>
   private struct Odd3

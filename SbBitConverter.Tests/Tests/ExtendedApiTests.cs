@@ -5,7 +5,7 @@ using SbBitConverter.Tests.Models;
 using SbBitConverter.Attributes;
 using Sb.Extensions.System;
 
-namespace Best.Extensions.Tests.Tests;
+namespace SbBitConverter.Tests.Tests;
 
 /// <summary>验证扩展 API 的行为与等价性：<c>View</c>/<c>ReadOnlyView</c> 与定长容器必须逐字节一致。</summary>
 /// <remarks>视图包装 wire（编码后）布局的缓冲：Get 等价于容器索引器，CopyTo 等价于 ReadFromBytes，CopyFrom 等价于 WriteTo。</remarks>

@@ -8,7 +8,7 @@ Rule ID | Category | Severity | Notes
 SBBIT0001 | SbBitConverter.SourceGenerator | Info | 类型为 char/bool —— C/C++ 直觉陷阱；数组元素与结构体字段两侧均已覆盖。目标级别 Warning
 SBBIT0002 | SbBitConverter.SourceGenerator | Info | 字段类型尺寸不可用，该字段被跳过。目标级别 Warning
 SBBIT0003 | SbBitConverter.SourceGenerator | Info | 标注了 [SbBitConverterStruct] 但无 [FieldOffset] 字段。目标级别 Warning
-SBBIT0004 | SbBitConverter.SourceGenerator | Error | [BestBitConverterArray] 的 Length/ElementSize 非法
+SBBIT0004 | SbBitConverter.SourceGenerator | Error | [SbBitConverterArray] 的 Length/ElementSize 非法
 SBBIT0005 | SbBitConverter.SourceGenerator | Info | decimal 元素配非默认编码模式无意义。目标级别 Warning
 SBBIT0006 | SbBitConverter.SourceGenerator | Error | 元素尺寸无法推断且未指定 ElementSize —— 布局尺寸退化为 0 造成越界读写
 SBBIT0007 | SbBitConverter.SourceGenerator | Error | ElementSize 与元素实际尺寸不一致 —— 布局尺寸与 Span 长度来自不同乘积

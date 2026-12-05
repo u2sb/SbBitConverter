@@ -237,7 +237,7 @@ public class SingletonGeneratorTests(ITestOutputHelper output)
     Assert.Contains("global::Probe.@class Instance", text, StringComparison.Ordinal);
   }
 
-  // 二、诊断矩阵：每条 BESTSNG 都是 Error + 不生成
+  // 二、诊断矩阵：每条 SBSNG 都是 Error + 不生成
 
   public static TheoryData<string, string> InvalidTargets => CreateInvalidTargets();
 
@@ -714,11 +714,10 @@ internal static class SingletonGeneratorTestHost
     preprocessorSymbols: ["NET9_0_OR_GREATER"]);
 
   /// <summary>
-  ///   低目标框架（&lt; net9.0）的 <c>Sb.Extensions.System.Threading.Lock</c> 桩。
+  ///   低目标框架（&lt; net9.0）下 <c>Sb.Extensions.System.Threading.Lock</c> 的内存编译桩。
   ///   <para>
-  ///     测试程序集引用的是 <c>Best.Extensions</c> 的 net11.0 资产，其中不含回移 <c>Lock</c>
-  ///     （该类型被 <c>#if !NET9_0_OR_GREATER</c> 排除）；为了让生成的 <c>#else</c> 分支也能编译，
-  ///     在内存编译里补一个同形的空类型。真实 netstandard2.0 资产里它是 public 类型。
+  ///     运行库本身不提供公共 <c>Lock</c> 回移类型（<c>Locker</c> 属性仅在 NET9+ 目标编译）；
+  ///     为了让单例生成代码的 <c>#else</c> 分支在内存编译里也能通过，补一个同形的空类型。
   ///   </para>
   /// </summary>
   private const string LockPolyfillSource = """

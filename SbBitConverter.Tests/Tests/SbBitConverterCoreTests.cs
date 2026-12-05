@@ -5,7 +5,7 @@ namespace SbBitConverter.Tests.Tests;
 /// <summary>
 ///   测试 SbBitConverter 的基本转换方法
 /// </summary>
-public class BestBitConverterTests
+public class SbBitConverterCoreTests
 {
   // ── ToByteArray ──
 

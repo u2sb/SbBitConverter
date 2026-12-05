@@ -5,7 +5,7 @@ using SbBitConverter.Tests.Models;
 using SbBitConverter.Attributes;
 using Sb.Extensions.System;
 
-namespace Best.Extensions.Tests.Tests;
+namespace SbBitConverter.Tests.Tests;
 
 /// <summary>验证自定义元素容器的容器与逐元素序列化字节等价性。</summary>
 /// <remarks>容器若把元素当整块翻转而逐元素路径按字段翻转，读写会不对称；该缺陷在 ABCD/BADC 下不会被发现，且 CDAB/DCBA 的变换与元素边界无关，故 4 种模式全部比较。</remarks>

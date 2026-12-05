@@ -5,7 +5,7 @@ using Sb.Extensions.Singletons;
 namespace SbBitConverter.Tests.Tests;
 
 /// <summary>验证 <c>[Singleton]</c> 源生成器产物的运行期行为：同一性、并发下至多创建一次、异常缓存语义、holder 静态初始化顺序、<c>Locker</c>/<c>AsyncLocker</c> 可用性。</summary>
-/// <remarks>夹具必须是顶层 <c>internal partial</c> 类型，嵌套类型会被 BESTSNG004 拒绝。</remarks>
+/// <remarks>夹具必须是顶层 <c>internal partial</c> 类型，嵌套类型会被 SBSNG0004 拒绝。</remarks>
 public class SingletonGeneratedTests
 {
   [Fact]
@@ -118,7 +118,7 @@ public class SingletonGeneratedTests
   }
 }
 
-// 生成器夹具：必须顶层、partial、非泛型、非嵌套（BESTSNG001~005）。
+// 生成器夹具：必须顶层、partial、非泛型、非嵌套（SBSNG0001~005）。
 
 /// <summary>默认形态：<c>Lazy = true</c> 并生成锁；<c>sealed</c> 时锁成员为 private，仅类内可用。</summary>
 [Singleton]

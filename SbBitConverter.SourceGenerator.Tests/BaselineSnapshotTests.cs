@@ -6,7 +6,7 @@ using Xunit.Abstractions;
 namespace SbBitConverter.SourceGenerator.Tests;
 
 /// <summary>生成产物必须与提交的基线逐字节一致。</summary>
-/// <remarks>基线来自对 <c>Best.Extensions.Tests</c> 与 <c>SbBitConverter.Tests.Models</c> 以 <c>-p:EmitCompilerGeneratedFiles=true</c> 构建后导出的产物。</remarks>
+/// <remarks>基线来自对 <c>SbBitConverter.Tests</c> 的共享模型与 <c>SbBitConverter.SourceGenerator.Tests/Models</c> 的硬件帧模型，以 <c>-p:EmitCompilerGeneratedFiles=true</c> 构建后导出的产物。</remarks>
 public class BaselineSnapshotTests(ITestOutputHelper output)
 {
   private static string[] ModelBaselineNames()

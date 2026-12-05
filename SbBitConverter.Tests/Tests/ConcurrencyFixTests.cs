@@ -11,7 +11,7 @@ internal static class B1FixCollections
   public const string Name = "B1 并发与缓冲修复";
 }
 
-/// <summary>并发与缓冲测试禁止并行：stress 计时与全局 <c>BestArrayPool</c>、SpinLock 状态敏感。</summary>
+/// <summary>并发与缓冲测试禁止并行：stress 计时与全局 <c>SbArrayPool</c>、SpinLock 状态敏感。</summary>
 [CollectionDefinition(B1FixCollections.Name, DisableParallelization = true)]
 public sealed class B1FixCollection
 {
