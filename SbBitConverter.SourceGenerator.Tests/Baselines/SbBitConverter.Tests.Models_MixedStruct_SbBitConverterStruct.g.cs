@@ -50,6 +50,166 @@ partial struct MixedStruct
 
   }
 
+
+  /// <summary>尝试从字节数据构造；长度不足时返回 <see langword="false" /> 而不抛异常。</summary>
+  /// <param name="data">字节数据。</param>
+  /// <param name="value">构造结果；失败时为默认值。</param>
+  /// <param name="mode">编码模式。</param>
+  public static bool TryRead(ReadOnlySpan<byte> data, out MixedStruct value, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+  {
+    if (data.Length < Unsafe.SizeOf<MixedStruct>())
+    {
+      value = default;
+      return false;
+    }
+
+    value = new MixedStruct(data, mode);
+    return true;
+  }
+
+  /// <summary>尝试写出到目标缓冲；长度不足时返回 <see langword="false" /> 而不抛异常。</summary>
+  /// <param name="span">目标缓冲。</param>
+  /// <param name="mode">编码模式。</param>
+  public bool TryWriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+  {
+    if (span.Length < Unsafe.SizeOf<MixedStruct>())
+    {
+      return false;
+    }
+
+    WriteTo(span, mode);
+    return true;
+  }
+
+  /// <summary>写出到池化缓冲；调用方负责释放返回的句柄。</summary>
+  /// <param name="mode">编码模式。</param>
+  /// <returns>池化缓冲句柄（其 Length 为有效负载长度，可能小于租借长度）。</returns>
+  public Sb.Extensions.System.PooledBytes ToPooledBytes(Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+  {
+    var buffer = Sb.Extensions.System.Buffers.SbArrayPool.Rent(Unsafe.SizeOf<MixedStruct>());
+    WriteTo(buffer, mode);
+    return new Sb.Extensions.System.PooledBytes(buffer, Unsafe.SizeOf<MixedStruct>());
+  }
+
+  /// <summary>零拷贝可读写视图：按字段在原地读写。</summary>
+  public ref struct View
+  {
+    private Span<byte> __buffer;
+    private readonly Sb.Extensions.System.BigAndSmallEndianEncodingMode __mode;
+
+    private View(Span<byte> buffer, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode)
+    {
+      __buffer = buffer;
+      __mode = mode;
+    }
+
+    /// <summary>尝试创建视图（使用特性的默认编码模式）。</summary>
+    /// <param name="buffer">底层字节缓冲。</param>
+    /// <param name="view">创建的视图。</param>
+    public static bool TryCreate(Span<byte> buffer, out View view)
+      => TryCreate(buffer, (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0, out view);
+
+    /// <summary>
+    ///   尝试创建视图；缓冲长度不足时返回 <see langword="false" /> 而不抛异常。
+    /// </summary>
+    /// <param name="buffer">底层字节缓冲。</param>
+    /// <param name="mode">编码模式 —— 属性访问器不带参数，故模式由视图携带。</param>
+    /// <param name="view">创建的视图。</param>
+    public static bool TryCreate(Span<byte> buffer, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode, out View view)
+    {
+      if (buffer.Length < Unsafe.SizeOf<MixedStruct>())
+      {
+        view = default;
+        return false;
+      }
+
+      view = new View(buffer, mode);
+      return true;
+    }
+
+    /// <summary>底层原始字节（长度等于整个结构体）。</summary>
+    public Span<byte> RawBytes => __buffer[..Unsafe.SizeOf<MixedStruct>()];
+
+    /// <summary>字段 <c>B</c>（偏移 0）。</summary>
+    public byte B
+    {
+      get => __buffer.Slice(0, 1).ToT<byte>(__mode);
+      set => value.WriteTo<byte>(__buffer.Slice(0, 1), __mode);
+    }
+
+    /// <summary>字段 <c>Flag</c>（偏移 1）。</summary>
+    public bool Flag
+    {
+      get => __buffer.Slice(1, 1).ToT<bool>(__mode);
+      set => value.WriteTo<bool>(__buffer.Slice(1, 1), __mode);
+    }
+
+    /// <summary>字段 <c>S</c>（偏移 2）。</summary>
+    public short S
+    {
+      get => __buffer.Slice(2, 2).ToT<short>(__mode);
+      set => value.WriteTo<short>(__buffer.Slice(2, 2), __mode);
+    }
+
+    /// <summary>字段 <c>I</c>（偏移 4）。</summary>
+    public int I
+    {
+      get => __buffer.Slice(4, 4).ToT<int>(__mode);
+      set => value.WriteTo<int>(__buffer.Slice(4, 4), __mode);
+    }
+  }
+
+  /// <summary>零拷贝只读视图：按字段原地解析。</summary>
+  public readonly ref struct ReadOnlyView
+  {
+    private readonly ReadOnlySpan<byte> __buffer;
+    private readonly Sb.Extensions.System.BigAndSmallEndianEncodingMode __mode;
+
+    private ReadOnlyView(ReadOnlySpan<byte> buffer, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode)
+    {
+      __buffer = buffer;
+      __mode = mode;
+    }
+
+    /// <summary>尝试创建只读视图（使用特性的默认编码模式）。</summary>
+    /// <param name="buffer">底层只读字节缓冲。</param>
+    /// <param name="view">创建的视图。</param>
+    public static bool TryCreate(ReadOnlySpan<byte> buffer, out ReadOnlyView view)
+      => TryCreate(buffer, (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0, out view);
+
+    /// <summary>
+    ///   尝试创建只读视图；缓冲长度不足时返回 <see langword="false" /> 而不抛异常。
+    /// </summary>
+    /// <param name="buffer">底层只读字节缓冲。</param>
+    /// <param name="mode">编码模式 —— 属性访问器不带参数，故模式由视图携带。</param>
+    /// <param name="view">创建的视图。</param>
+    public static bool TryCreate(ReadOnlySpan<byte> buffer, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode, out ReadOnlyView view)
+    {
+      if (buffer.Length < Unsafe.SizeOf<MixedStruct>())
+      {
+        view = default;
+        return false;
+      }
+
+      view = new ReadOnlyView(buffer, mode);
+      return true;
+    }
+
+    /// <summary>底层原始字节（长度等于整个结构体）。</summary>
+    public ReadOnlySpan<byte> RawBytes => __buffer[..Unsafe.SizeOf<MixedStruct>()];
+
+    /// <summary>字段 <c>B</c>（偏移 0）。</summary>
+    public byte B => __buffer.Slice(0, 1).ToT<byte>(__mode);
+
+    /// <summary>字段 <c>Flag</c>（偏移 1）。</summary>
+    public bool Flag => __buffer.Slice(1, 1).ToT<bool>(__mode);
+
+    /// <summary>字段 <c>S</c>（偏移 2）。</summary>
+    public short S => __buffer.Slice(2, 2).ToT<short>(__mode);
+
+    /// <summary>字段 <c>I</c>（偏移 4）。</summary>
+    public int I => __buffer.Slice(4, 4).ToT<int>(__mode);
+  }
 }
 }
 #pragma warning restore CS1591

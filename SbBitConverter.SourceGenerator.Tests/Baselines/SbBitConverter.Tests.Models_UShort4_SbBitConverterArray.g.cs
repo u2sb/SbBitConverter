@@ -59,6 +59,210 @@ partial struct UShort4
     return AsSpan().Slice(start, length);
   }
 
+
+  /// <summary>尝试从字节数据构造；长度不足时返回 <see langword="false" /> 而不抛异常。</summary>
+  /// <param name="data">字节数据。</param>
+  /// <param name="value">构造结果；失败时为默认值。</param>
+  /// <param name="mode">编码模式。</param>
+  public static bool TryRead(ReadOnlySpan<byte> data, out UShort4 value, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+  {
+    if (data.Length < Unsafe.SizeOf<UShort4>())
+    {
+      value = default;
+      return false;
+    }
+
+    value = new UShort4(data, mode);
+    return true;
+  }
+
+  /// <summary>尝试写出到目标缓冲；长度不足时返回 <see langword="false" /> 而不抛异常。</summary>
+  /// <param name="span">目标缓冲。</param>
+  /// <param name="mode">编码模式。</param>
+  public bool TryWriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+  {
+    if (span.Length < Unsafe.SizeOf<UShort4>())
+    {
+      return false;
+    }
+
+    WriteTo(span, mode);
+    return true;
+  }
+
+  /// <summary>
+  ///   写出到池化缓冲；调用方负责释放返回的句柄。
+  /// </summary>
+  /// <param name="mode">编码模式。</param>
+  /// <returns>池化缓冲句柄（其 Length 为有效负载长度，可能小于租借长度）。</returns>
+  public Sb.Extensions.System.PooledBytes ToPooledBytes(Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+  {
+    var buffer = Sb.Extensions.System.Buffers.SbArrayPool.Rent(Unsafe.SizeOf<UShort4>());
+    WriteTo(buffer, mode);
+    return new Sb.Extensions.System.PooledBytes(buffer, Unsafe.SizeOf<UShort4>());
+  }
+
+  /// <summary>
+  ///   零拷贝可读写视图：直接在本缓冲区上原地读写 4 个 <c>ushort</c> 元素。
+  /// </summary>
+  public ref struct View
+  {
+    private Span<byte> __buffer;
+
+    private View(Span<byte> buffer) => __buffer = buffer;
+
+    /// <summary>尝试创建视图；缓冲长度不足时返回 <see langword="false" /> 而不抛异常。</summary>
+    /// <param name="buffer">底层字节缓冲。</param>
+    /// <param name="view">创建的视图。</param>
+    public static bool TryCreate(Span<byte> buffer, out View view)
+    {
+      if (buffer.Length < Unsafe.SizeOf<UShort4>())
+      {
+        view = default;
+        return false;
+      }
+
+      view = new View(buffer);
+      return true;
+    }
+
+    /// <summary>元素个数。</summary>
+    public int Length => 4;
+
+    /// <summary>单元素字节数。</summary>
+    public int ElementSize => 2;
+
+    /// <summary>底层原始字节（长度等于整个负载）。</summary>
+    public Span<byte> RawBytes => __buffer[..Unsafe.SizeOf<UShort4>()];
+
+    /// <summary>
+    ///   本机字节序下的零拷贝元素视图。
+    ///   <para>
+    ///     ⚠️ 仅当缓冲内容为**默认编码模式**且 <c>BitConverter.IsLittleEndian</c> 时语义正确；
+    ///     其他编码模式请用 <c>Get</c>/<c>Set</c>。
+    ///   </para>
+    /// </summary>
+    public Span<ushort> AsNativeSpan() => MemoryMarshal.Cast<byte, ushort>(__buffer[..Unsafe.SizeOf<UShort4>()]);
+
+    /// <summary>按指定编码模式读取单个元素（零分配）。</summary>
+    /// <param name="index">元素下标。</param>
+    /// <param name="mode">编码模式。</param>
+    /// <exception cref="ArgumentOutOfRangeException">下标越界。</exception>
+    public ushort Get(int index, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+    {
+      if ((uint)index >= 4)
+      {
+        throw new ArgumentOutOfRangeException(nameof(index));
+      }
+
+      return __buffer.Slice(index * 2, 2).ToT<ushort>(mode);
+    }
+
+    /// <summary>按指定编码模式写入单个元素（零分配）。</summary>
+    /// <param name="index">元素下标。</param>
+    /// <param name="value">写入值。</param>
+    /// <param name="mode">编码模式。</param>
+    /// <exception cref="ArgumentOutOfRangeException">下标越界。</exception>
+    public void Set(int index, ushort value, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+    {
+      if ((uint)index >= 4)
+      {
+        throw new ArgumentOutOfRangeException(nameof(index));
+      }
+
+      value.WriteTo<ushort>(__buffer.Slice(index * 2, 2), mode);
+    }
+
+    /// <summary>
+    ///   把本视图缓冲按编码模式**解码**到本机布局的目标缓冲
+    ///   （等价于容器的 <c>ReadFromBytes</c>，复用运行时整体路径）。
+    /// </summary>
+    /// <param name="destination">目标缓冲（长度不小于 <c>Unsafe.SizeOf&lt;T&gt;()</c>）。</param>
+    /// <param name="mode">编码模式。</param>
+    public void CopyTo(Span<byte> destination, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+    {
+      WriteBulk<ushort>(MemoryMarshal.Cast<byte, ushort>(__buffer[..Unsafe.SizeOf<UShort4>()]), destination, 2, mode);
+    }
+
+    /// <summary>
+    ///   把**本机布局**的源负载按编码模式**编码**进本视图缓冲
+    ///   （等价于容器的 <c>WriteTo</c>，复用运行时整体路径）。
+    /// </summary>
+    /// <param name="source">源负载（本机布局）。</param>
+    /// <param name="mode">编码模式。</param>
+    public void CopyFrom(ReadOnlySpan<byte> source, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+    {
+      ReadBulk(source, MemoryMarshal.Cast<byte, ushort>(__buffer[..Unsafe.SizeOf<UShort4>()]), 2, mode);
+    }
+  }
+
+  /// <summary>
+  ///   零拷贝只读视图：在只读缓冲上原地解析 4 个 <c>ushort</c> 元素。
+  /// </summary>
+  public readonly ref struct ReadOnlyView
+  {
+    private readonly ReadOnlySpan<byte> __buffer;
+
+    private ReadOnlyView(ReadOnlySpan<byte> buffer) => __buffer = buffer;
+
+    /// <summary>尝试创建只读视图；缓冲长度不足时返回 <see langword="false" /> 而不抛异常。</summary>
+    /// <param name="buffer">底层只读字节缓冲。</param>
+    /// <param name="view">创建的视图。</param>
+    public static bool TryCreate(ReadOnlySpan<byte> buffer, out ReadOnlyView view)
+    {
+      if (buffer.Length < Unsafe.SizeOf<UShort4>())
+      {
+        view = default;
+        return false;
+      }
+
+      view = new ReadOnlyView(buffer);
+      return true;
+    }
+
+    /// <summary>元素个数。</summary>
+    public int Length => 4;
+
+    /// <summary>单元素字节数。</summary>
+    public int ElementSize => 2;
+
+    /// <summary>底层原始字节（长度等于整个负载）。</summary>
+    public ReadOnlySpan<byte> RawBytes => __buffer[..Unsafe.SizeOf<UShort4>()];
+
+    /// <summary>
+    ///   本机字节序下的零拷贝元素视图。
+    ///   <para>
+    ///     ⚠️ 仅当缓冲内容为**默认编码模式**且 <c>BitConverter.IsLittleEndian</c> 时语义正确；
+    ///     其他编码模式请用 <c>Get</c>。
+    ///   </para>
+    /// </summary>
+    public ReadOnlySpan<ushort> AsNativeSpan() => MemoryMarshal.Cast<byte, ushort>(__buffer[..Unsafe.SizeOf<UShort4>()]);
+
+    /// <summary>按指定编码模式读取单个元素（零分配）。</summary>
+    /// <param name="index">元素下标。</param>
+    /// <param name="mode">编码模式。</param>
+    /// <exception cref="ArgumentOutOfRangeException">下标越界。</exception>
+    public ushort Get(int index, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+    {
+      if ((uint)index >= 4)
+      {
+        throw new ArgumentOutOfRangeException(nameof(index));
+      }
+
+      return __buffer.Slice(index * 2, 2).ToT<ushort>(mode);
+    }
+
+    /// <summary>
+    ///   把本视图缓冲按编码模式**解码**到本机布局的目标缓冲
+    ///   （等价于容器的 <c>ReadFromBytes</c>）。
+    /// </summary>
+    /// <param name="destination">目标缓冲（长度不小于 <c>Unsafe.SizeOf&lt;T&gt;()</c>）。</param>
+    /// <param name="mode">编码模式。</param>
+    public void CopyTo(Span<byte> destination, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
+    {
+      WriteBulk<ushort>(MemoryMarshal.Cast<byte, ushort>(__buffer[..Unsafe.SizeOf<UShort4>()]), destination, 2, mode);
+    }
+  }
 }
 }
 #pragma warning restore CS1591

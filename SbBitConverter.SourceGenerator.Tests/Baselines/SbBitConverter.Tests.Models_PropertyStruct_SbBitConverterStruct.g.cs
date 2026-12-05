@@ -13,8 +13,8 @@ partial struct PropertyStruct
   public PropertyStruct(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(data, Unsafe.SizeOf<PropertyStruct>());
-    this._value = data.Slice(0, 4).ToT<int>(mode);
-    this._factor = data.Slice(4, 4).ToT<float>(mode);
+    this.Value = data.Slice(0, 4).ToT<int>(mode);
+    this.Factor = data.Slice(4, 4).ToT<float>(mode);
 
   }
 
@@ -30,8 +30,8 @@ partial struct PropertyStruct
   public void WriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(span, Unsafe.SizeOf<PropertyStruct>());
-    this._value.WriteTo<int>(span.Slice(0, 4), mode);
-    this._factor.WriteTo<float>(span.Slice(4, 4), mode);
+    this.Value.WriteTo<int>(span.Slice(0, 4), mode);
+    this.Factor.WriteTo<float>(span.Slice(4, 4), mode);
 
   }
 
@@ -39,8 +39,8 @@ partial struct PropertyStruct
   public void ReadFromBytes(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(data, Unsafe.SizeOf<PropertyStruct>());
-    this._value = data.Slice(0, 4).ToT<int>(mode);
-    this._factor = data.Slice(4, 4).ToT<float>(mode);
+    this.Value = data.Slice(0, 4).ToT<int>(mode);
+    this.Factor = data.Slice(4, 4).ToT<float>(mode);
 
   }
 
