@@ -298,4 +298,185 @@ public class SbBitConverterBulkTests
   }
 
   #endregion
+
+  #region SWAR 内核边界契约
+
+  private static byte[] Pattern(int length)
+  {
+    var data = new byte[length];
+    for (var i = 0; i < length; i++)
+    {
+      data[i] = (byte)(i * 7 + 1);
+    }
+
+    return data;
+  }
+
+  private static byte[] ViaPerElement(byte[] native, int elementSize, BigAndSmallEndianEncodingMode mode)
+  {
+    var result = (byte[])native.Clone();
+    for (var i = 0; i + elementSize <= result.Length; i += elementSize)
+    {
+      result.AsSpan(i, elementSize).ApplyEndianness(mode);
+    }
+
+    return result;
+  }
+
+  private static byte[] ViaBulk(byte[] native, int elementSize, BigAndSmallEndianEncodingMode mode)
+  {
+    var result = new byte[native.Length];
+    Converter.ReadBulk(native, result, elementSize, mode);
+    return result;
+  }
+
+  private static string Hex(byte[] data) => Convert.ToHexString(data);
+
+  /// <summary>
+  ///   覆盖 SWAR 尾部：CDAB 一次处理 8 字节，长度非 8 的倍数时尾部走标量。
+  ///   用各种 elementSize/count 精确命中「整 8 字节 + 残余尾部」。
+  /// </summary>
+  [Theory]
+  [InlineData(2, 1)]  // 2  B：无完整 8 字节，全尾部
+  [InlineData(2, 3)]  // 6  B
+  [InlineData(2, 4)]  // 8  B：恰好一个 SWAR 块，无尾部
+  [InlineData(2, 5)]  // 10 B：1 块 + 2 B 尾部
+  [InlineData(2, 7)]  // 14 B：1 块 + 6 B 尾部
+  [InlineData(2, 8)]  // 16 B：2 块
+  [InlineData(2, 9)]  // 18 B：2 块 + 2 B 尾部
+  [InlineData(2, 65)] // 130 B：16 块 + 2 B 尾部
+  [InlineData(4, 3)]
+  [InlineData(8, 1)]
+  [InlineData(8, 12)]
+  [InlineData(16, 3)]
+  public void Kernel_Matches_PerElement_Across_Swar_Tail_Boundaries(int elementSize, int count)
+  {
+    var native = Pattern(elementSize * count);
+
+    foreach (var mode in AllModes)
+    {
+      var expected = ViaPerElement(native, elementSize, mode);
+      var actual = ViaBulk(native, elementSize, mode);
+
+      Assert.True(
+        expected.SequenceEqual(actual),
+        $"elementSize={elementSize} count={count} mode={mode}\n  逐元素: {Hex(expected)}\n  整体  : {Hex(actual)}");
+    }
+  }
+
+  /// <summary><c>elementSize == 2</c> 时 ABCD 与 CDAB 是同一操作，偶数长度下结果必须逐字节相同。</summary>
+  /// <remarks>两者实现上共用同一个 SWAR 内核。</remarks>
+  [Theory]
+  [InlineData(2)]
+  [InlineData(4)]
+  [InlineData(10)]
+  [InlineData(16)]
+  [InlineData(64)]
+  [InlineData(130)]
+  public void ElementSize2_Abcd_Equals_Cdab(int length)
+  {
+    var native = Pattern(length);
+
+    var abcd = (byte[])native.Clone();
+    Converter.ApplyEndiannessPerElement(abcd, 2, BigAndSmallEndianEncodingMode.ABCD);
+
+    var cdab = (byte[])native.Clone();
+    Converter.ApplyEndiannessPerElement(cdab, 2, BigAndSmallEndianEncodingMode.CDAB);
+
+    Assert.Equal(cdab, abcd);
+  }
+
+  /// <summary>非整倍数长度下逐元素推进：处理完所有完整元素后抛 <see cref="ArgumentOutOfRangeException" />，此前元素保持已改写。</summary>
+  [Theory]
+  [InlineData(2, 9, 8)]  // 2 B 元素、9 B：4 个完整元素（8 B）后抛
+  [InlineData(2, 1, 0)]  // 连一个完整元素都放不下，改写 0 字节
+  [InlineData(4, 6, 4)]  // 1 个完整元素（4 B）后抛
+  [InlineData(4, 2, 0)]
+  [InlineData(8, 12, 8)]
+  [InlineData(6, 13, 12)] // 非 2 的幂尺寸：走通用路径，同样边改边抛
+  public void NonMultipleLength_Throws_After_Modifying_Whole_Elements(
+    int elementSize, int length, int modifiedBytes)
+  {
+    var native = Pattern(length);
+
+    // 独立参考：用单元素 ApplyEndianness（另一条代码路径）只处理完整元素
+    var expected = (byte[])native.Clone();
+    for (var i = 0; i < length / elementSize; i++)
+    {
+      expected.AsSpan(i * elementSize, elementSize).ApplyEndianness(BigAndSmallEndianEncodingMode.ABCD);
+    }
+
+    var actual = (byte[])native.Clone();
+    var ex = Assert.Throws<ArgumentOutOfRangeException>(() =>
+      Converter.ApplyEndiannessPerElement(actual, elementSize, BigAndSmallEndianEncodingMode.ABCD));
+
+    // 与切片越界抛出一致：ParamName 为空
+    Assert.True(string.IsNullOrEmpty(ex.ParamName), $"ParamName 应为空，实际 \"{ex.ParamName}\"");
+
+    // 抛异常前改写的字节数必须一致，尾部残缺元素保持原样
+    Assert.Equal(expected, actual);
+
+    // 确实改写了 modifiedBytes 个字节（防止"什么都没改"也蒙混过关）
+    var changed = 0;
+    for (var i = 0; i < length; i++)
+    {
+      if (native[i] != actual[i])
+      {
+        changed++;
+      }
+    }
+
+    Assert.Equal(modifiedBytes, changed);
+  }
+
+  [Fact]
+  public void OddBufferLength_Abcd_Throws_But_Cdab_TruncatesSilently()
+  {
+    const int length = 9; // 奇数，且非 8 的倍数
+
+    // ABCD 抛异常，且已改写前 8 字节
+    var abcd = Pattern(length);
+    Assert.Throws<ArgumentOutOfRangeException>(() =>
+      Converter.ApplyEndiannessPerElement(abcd, 2, BigAndSmallEndianEncodingMode.ABCD));
+
+    var abcdExpected = Pattern(length);
+    for (var i = 0; i + 2 <= length; i += 2)
+    {
+      (abcdExpected[i], abcdExpected[i + 1]) = (abcdExpected[i + 1], abcdExpected[i]);
+    }
+
+    Assert.Equal(abcdExpected, abcd);
+
+    // CDAB 不抛异常，静默忽略尾部 1 字节
+    var cdab = Pattern(length);
+    Converter.ApplyEndiannessPerElement(cdab, 2, BigAndSmallEndianEncodingMode.CDAB);
+
+    Assert.Equal(abcdExpected, cdab);              // 同一套前 8 字节改写
+    Assert.Equal(Pattern(length)[8], cdab[8]);     // 尾字节原样保留
+  }
+
+  /// <summary>尾部处理必须避免越界读：长度等于或差 1 于 SWAR 宽度时同样安全。</summary>
+  [Theory]
+  [InlineData(7)]
+  [InlineData(8)]
+  [InlineData(9)]
+  [InlineData(15)]
+  [InlineData(16)]
+  [InlineData(17)]
+  public void Cdab_Handles_All_Lengths_Without_Overrun(int length)
+  {
+    var native = Pattern(length);
+    var expected = (byte[])native.Clone();
+    for (var i = 0; i + 2 <= length; i += 2)
+    {
+      (expected[i], expected[i + 1]) = (expected[i + 1], expected[i]);
+    }
+
+    var actual = (byte[])native.Clone();
+    Converter.ApplyEndiannessPerElement(actual, 2, BigAndSmallEndianEncodingMode.CDAB);
+
+    Assert.Equal(expected, actual);
+  }
+
+  #endregion
 }
