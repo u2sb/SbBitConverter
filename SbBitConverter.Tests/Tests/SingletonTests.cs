@@ -34,6 +34,6 @@ public class SingletonTests
     {
     }
 
-    public bool TestLockerAccess() => Lock != null;
+    public bool TestLockerAccess() => AsyncLocker != null;
   }
 }

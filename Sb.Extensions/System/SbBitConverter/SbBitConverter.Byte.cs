@@ -33,12 +33,10 @@ partial class SbBitConverter
   /// <param name="source"></param>
   extension(scoped ref byte source)
   {
-    /// <summary>
-    ///   应用大小端
-    /// </summary>
-    /// <param name="useBigEndianMode"></param>
-    /// <returns></returns>
+    /// <summary>空操作：<c>byte</c> 为单字节，字节序不改变其值。</summary>
+    /// <param name="useBigEndianMode">忽略。</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [Obsolete("byte 不受大小端影响，无需调用此方法", false)]
     public void ApplyEndianness(bool useBigEndianMode = false)
     {
     }
@@ -85,12 +83,10 @@ partial class SbBitConverter
   /// <param name="source"></param>
   extension(scoped ref sbyte source)
   {
-    /// <summary>
-    ///   应用大小端
-    /// </summary>
-    /// <param name="useBigEndianMode"></param>
-    /// <returns></returns>
+    /// <summary>空操作：<c>sbyte</c> 为单字节，字节序不改变其值。</summary>
+    /// <param name="useBigEndianMode">忽略。</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [Obsolete("sbyte 不受大小端影响，无需调用此方法", false)]
     public void ApplyEndianness(bool useBigEndianMode = false)
     {
     }

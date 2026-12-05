@@ -133,13 +133,66 @@ public static partial class SbBitConverter
     }
   }
 
-  /// <summary>逐元素整段翻转（mode 分派已在调用方提出循环）。</summary>
+  /// <summary>逐元素整段翻转（mode 分派已在调用方完成）。</summary>
+  /// <remarks><c>elementSize</c> 为 2/4/8 时走原生 bswap 或共用 CDAB 的 SWAR 内核，其余尺寸退化为逐元素 <c>Slice(...).Reverse()</c>。</remarks>
   private static void ReverseEachElement(Span<byte> buffer, int elementSize)
   {
-    for (var offset = 0; offset < buffer.Length; offset += elementSize)
+    var length = buffer.Length;
+
+    // 非整倍数长度先走边改边抛路径：处理完完整元素后抛 ArgumentOutOfRangeException，已改写的元素保持改写。
+    if (length % elementSize != 0)
+    {
+      ReverseEachElementWithPartialWrite(buffer, elementSize);
+      return;
+    }
+
+    switch (elementSize)
+    {
+      case 2:
+        // 2 字节元素下整段翻转即交换每个二字节单元内部字节，与 CDAB 同一操作，共用内核。
+        SwapBytesWithinEachWord(buffer);
+        return;
+
+      case 4:
+      {
+        var words = MemoryMarshal.Cast<byte, uint>(buffer);
+        for (var i = 0; i < words.Length; i++)
+        {
+          words[i] = BinaryPrimitives.ReverseEndianness(words[i]);
+        }
+
+        return;
+      }
+
+      case 8:
+      {
+        var words = MemoryMarshal.Cast<byte, ulong>(buffer);
+        for (var i = 0; i < words.Length; i++)
+        {
+          words[i] = BinaryPrimitives.ReverseEndianness(words[i]);
+        }
+
+        return;
+      }
+    }
+
+    // 其他尺寸（3/6/12/16…）：保持原通用路径
+    for (var offset = 0; offset < length; offset += elementSize)
     {
       buffer.Slice(offset, elementSize).Reverse();
     }
+  }
+
+  /// <summary>处理完所有完整元素后抛 <see cref="ArgumentOutOfRangeException" />，已处理元素保持改写。</summary>
+  private static void ReverseEachElementWithPartialWrite(Span<byte> buffer, int elementSize)
+  {
+    var offset = 0;
+    for (; offset + elementSize <= buffer.Length; offset += elementSize)
+    {
+      buffer.Slice(offset, elementSize).Reverse();
+    }
+
+    throw new ArgumentOutOfRangeException();
   }
 
   /// <summary>逐元素翻转「二字节单元」的先后顺序（单元内部不变）。</summary>
@@ -151,15 +204,21 @@ public static partial class SbBitConverter
     }
   }
 
-  /// <summary>
-  ///   交换每个二字节单元内部的字节。该操作与元素边界无关，
-  ///   故可对<strong>整个缓冲一次扫描</strong>，无需元素循环。
-  /// </summary>
+  /// <summary>交换每个二字节单元内部的字节；与元素边界无关，整个缓冲一次扫描。</summary>
+  /// <remarks>64 位 SWAR 一次处理 4 个二字节单元。长度非偶数时末尾残留 1 字节被忽略（与 <c>MemoryMarshal.Cast&lt;byte, ushort&gt;</c> 截断行为一致）。</remarks>
   private static void SwapBytesWithinEachWord(Span<byte> buffer)
   {
-    foreach (ref var word in MemoryMarshal.Cast<byte, ushort>(buffer))
+    var words = MemoryMarshal.Cast<byte, ulong>(buffer);
+    for (var i = 0; i < words.Length; i++)
     {
-      word = BinaryPrimitives.ReverseEndianness(word);
+      var w = words[i];
+      words[i] = ((w & 0x00FF00FF00FF00FFUL) << 8) | ((w & 0xFF00FF00FF00FF00UL) >> 8);
+    }
+
+    // 尾部：Cast 已截断，剩 0~7 字节；按整二字节单元继续交换，残留 1 字节忽略。
+    for (var i = words.Length * 8; i + 2 <= buffer.Length; i += 2)
+    {
+      (buffer[i], buffer[i + 1]) = (buffer[i + 1], buffer[i]);
     }
   }
 }
