@@ -90,6 +90,6 @@ public class FixedSizeRingBufferShortReadTests
     var buffer = new FixedSizeRingBuffer<byte>(16);
 
     Assert.Equal(0, buffer.ReadFromStream(stream));
-    Assert.Equal(0, buffer.Count);
+    Assert.Empty(buffer);
   }
 }

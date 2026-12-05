@@ -324,7 +324,7 @@ public sealed class AsyncRingBufferFixTests
     // 已释放：能再次获取并看到数据。
     using (var handle = buffer.Lock())
     {
-      Assert.Equal(1, handle.Buffer.Count);
+      Assert.Single(handle.Buffer);
       Assert.Equal(42, handle.Buffer[0]);
     }
   }
@@ -342,7 +342,7 @@ public sealed class AsyncRingBufferFixTests
 
     using (var handle = buffer.Lock())
     {
-      Assert.Equal(1, handle.Buffer.Count);
+      Assert.Single(handle.Buffer);
     }
   }
 

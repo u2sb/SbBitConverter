@@ -12,7 +12,7 @@ public class FixedSizeRingBufferTests
     Assert.True(buffer.Capacity >= 1024);
     Assert.True(buffer.IsEmpty);
     Assert.False(buffer.IsFull);
-    Assert.Equal(0, buffer.Count);
+    Assert.Empty(buffer);
   }
 
   [Fact]
@@ -159,7 +159,7 @@ public class FixedSizeRingBufferTests
     buffer.AddLastRange([1, 2, 3]);
     buffer.Clear();
     Assert.True(buffer.IsEmpty);
-    Assert.Equal(0, buffer.Count);
+    Assert.Empty(buffer);
   }
 
   [Fact]

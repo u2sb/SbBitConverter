@@ -49,7 +49,7 @@ public class BestBitConverterTests
   {
     var value = (byte)0xAB;
     var bytes = value.ToByteArray();
-    Assert.Equal(1, bytes.Length);
+    Assert.Single(bytes);
     Assert.Equal(0xAB, bytes[0]);
   }
 

@@ -24,7 +24,7 @@ public class AsyncFixedSizeRingBufferTests
 
     await using (var handle = await buffer.LockAsync())
     {
-      Assert.Equal(1, handle.Buffer.Count);
+      Assert.Single(handle.Buffer);
       Assert.Equal(42, handle.Buffer[0]);
     }
   }
@@ -40,7 +40,7 @@ public class AsyncFixedSizeRingBufferTests
 
     await using (var handle = buffer.Lock())
     {
-      Assert.Equal(1, handle.Buffer.Count);
+      Assert.Single(handle.Buffer);
       Assert.Equal(100, handle.Buffer[0]);
     }
   }

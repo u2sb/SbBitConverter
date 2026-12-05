@@ -21,7 +21,7 @@ public class CollectionExtensionsTests
     Assert.True(removed);
     Assert.Equal(1, value);
     Assert.False(dict.ContainsKey("a"));
-    Assert.Equal(1, dict.Count);
+    Assert.Single(dict);
   }
 
   [Fact]
@@ -31,7 +31,7 @@ public class CollectionExtensionsTests
     var removed = dict.Remove("z", out var value);
     Assert.False(removed);
     Assert.Equal(0, value); // default
-    Assert.Equal(1, dict.Count); // 未被移除
+    Assert.Single(dict); // 未被移除
   }
 
   [Fact]
@@ -53,7 +53,7 @@ public class CollectionExtensionsTests
     var removed = dict.Remove(2, out var value);
     Assert.True(removed);
     Assert.Equal("b", value);
-    Assert.Equal(1, dict.Count);
+    Assert.Single(dict);
   }
 
   [Fact]
@@ -63,7 +63,7 @@ public class CollectionExtensionsTests
     var removed = dict.Remove(42, out var value);
     Assert.False(removed);
     Assert.Null(value);
-    Assert.Equal(1, dict.Count);
+    Assert.Single(dict);
   }
 
   // ── ObservableCollection.AddRange ──

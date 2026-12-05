@@ -189,7 +189,7 @@ public class AsyncLockTests
   }
 
   [Fact]
-  public void Lock_CancelledWhileWaiting_ThrowsOperationCanceled()
+  public async Task Lock_CancelledWhileWaiting_ThrowsOperationCanceled()
   {
     var locker = new AsyncLock();
     var held = new TaskCompletionSource();
@@ -205,13 +205,13 @@ public class AsyncLockTests
       }
     });
 
-    held.Task.Wait(3000);
+    await held.Task.WaitAsync(TimeSpan.FromSeconds(3));
     using var cts = new CancellationTokenSource();
     cts.Cancel();
     Assert.ThrowsAny<OperationCanceledException>(() => locker.Lock(cts.Token));
 
     release.SetResult();
-    holder.Wait(3000);
+    await holder.WaitAsync(TimeSpan.FromSeconds(3));
     locker.Dispose();
   }
 

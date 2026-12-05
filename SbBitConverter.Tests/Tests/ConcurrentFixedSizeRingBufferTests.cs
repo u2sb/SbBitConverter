@@ -76,7 +76,7 @@ public class ConcurrentFixedSizeRingBufferTests
     buffer.AddLast(2);
     var removed = buffer.RemoveFirst();
     Assert.Equal(1, removed);
-    Assert.Equal(1, buffer.Count);
+    Assert.Single(buffer);
   }
 
   [Fact]
@@ -87,7 +87,7 @@ public class ConcurrentFixedSizeRingBufferTests
     buffer.AddLast(2);
     var removed = buffer.RemoveLast();
     Assert.Equal(2, removed);
-    Assert.Equal(1, buffer.Count);
+    Assert.Single(buffer);
   }
 
   [Fact]
@@ -116,7 +116,7 @@ public class ConcurrentFixedSizeRingBufferTests
     buffer.AddLastRange([1, 2, 3]);
     buffer.Clear();
     Assert.True(buffer.IsEmpty);
-    Assert.Equal(0, buffer.Count);
+    Assert.Empty(buffer);
   }
 
   [Fact]
