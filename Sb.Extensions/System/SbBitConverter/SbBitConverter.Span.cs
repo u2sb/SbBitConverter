@@ -10,6 +10,18 @@ namespace Sb.Extensions.System;
 
 partial class SbBitConverter
 {
+  /// <summary>校验：BADC/CDAB 按 <c>ushort</c> 单元解释缓冲，长度必须为偶数。</summary>
+  /// <remarks>DCBA/ABCD 是整段翻转或恒等，对任意长度都有定义，不走此校验。</remarks>
+  private static void EnsureEvenLengthForTwoByteModes(int length)
+  {
+    if ((length & 1) != 0)
+    {
+      throw new ArgumentException(
+        $"BADC/CDAB interpret the buffer as ushort units and require an even length, actual length {length}; use DCBA/ABCD for arbitrary lengths.",
+        nameof(length));
+    }
+  }
+
   /// <summary>
   ///   ReadOnlySpan 拓展
   ///   <param name="source"></param>
@@ -228,15 +240,17 @@ partial class SbBitConverter
     /// <summary>
     ///   大小端转换
     /// </summary>
+    /// <remarks>
+    ///   BADC/CDAB 按 <c>ushort</c> 单元解释缓冲，长度须为偶数；DCBA/ABCD 是整段翻转或恒等，对任意长度有定义。
+    /// </remarks>
     /// <param name="mode"></param>
+    /// <exception cref="ArgumentException">BADC/CDAB 模式下长度为奇数。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode" /> 不是已定义的编码模式。</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ApplyEndianness(BigAndSmallEndianEncodingMode mode)
     {
-      // 如果是单字节，也就是 byte 类型，直接返回
-      if (source.Length == 1) return;
-
-      if (source.Length % 2 != 0)
-        throw new ArgumentException("Data length must be even.");
+      // 如果是单字节，也就是 byte 类型，所有模式均为恒等
+      if (source.Length <= 1) return;
 
       // 小端模式 初始为 DCBA
       if (BitConverter.IsLittleEndian)
@@ -250,6 +264,7 @@ partial class SbBitConverter
 
           // 二字节翻转，前后不翻转 DCBA -> BADC
           case BigAndSmallEndianEncodingMode.BADC:
+            EnsureEvenLengthForTwoByteModes(source.Length);
             // 解释为ushort，然后整体翻转
             var us = MemoryMarshal.Cast<byte, ushort>(source);
             us.Reverse();
@@ -257,6 +272,7 @@ partial class SbBitConverter
 
           // 二字节不翻转，前后翻转 DCBA -> CDAB
           case BigAndSmallEndianEncodingMode.CDAB:
+            EnsureEvenLengthForTwoByteModes(source.Length);
             var ushortSpan = MemoryMarshal.Cast<byte, ushort>(source);
             foreach (ref var value in ushortSpan) value = BinaryPrimitives.ReverseEndianness(value);
             break;
@@ -275,12 +291,14 @@ partial class SbBitConverter
 
           // 二字节翻转，前后不翻转 ABCD -> BADC
           case BigAndSmallEndianEncodingMode.BADC:
+            EnsureEvenLengthForTwoByteModes(source.Length);
             var ushortSpan = MemoryMarshal.Cast<byte, ushort>(source);
             foreach (ref var value in ushortSpan) value = BinaryPrimitives.ReverseEndianness(value);
             break;
 
           // 二字节不翻转，前后翻转 ABCD -> CDAB
           case BigAndSmallEndianEncodingMode.CDAB:
+            EnsureEvenLengthForTwoByteModes(source.Length);
             // 解释为ushort，然后整体翻转
             var us = MemoryMarshal.Cast<byte, ushort>(source);
             us.Reverse();

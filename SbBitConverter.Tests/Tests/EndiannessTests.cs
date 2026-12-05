@@ -173,10 +173,25 @@ public class EndiannessTests
   }
 
   [Fact]
-  public void Span_ApplyEndianness_OddLength_Throws()
+  public void Span_ApplyEndianness_OddLength_TwoByteModes_Throws()
   {
+    // BADC/CDAB 按 ushort 单元解释缓冲，奇长度没有定义
     var data = new byte[] { 0x01, 0x02, 0x03 };
-    Assert.Throws<ArgumentException>(() => data.AsSpan().ApplyEndianness(BigAndSmallEndianEncodingMode.ABCD));
+    Assert.Throws<ArgumentException>(() => data.AsSpan().ApplyEndianness(BigAndSmallEndianEncodingMode.BADC));
+    Assert.Throws<ArgumentException>(() => data.AsSpan().ApplyEndianness(BigAndSmallEndianEncodingMode.CDAB));
+  }
+
+  [Fact]
+  public void Span_ApplyEndianness_OddLength_WholeBufferModes_Defined()
+  {
+    // DCBA/ABCD 对任意长度有定义：DCBA 恒等，ABCD 整段翻转
+    var dcba = new byte[] { 0x01, 0x02, 0x03 };
+    dcba.AsSpan().ApplyEndianness(BigAndSmallEndianEncodingMode.DCBA);
+    Assert.Equal(new byte[] { 0x01, 0x02, 0x03 }, dcba);
+
+    var abcd = new byte[] { 0x01, 0x02, 0x03 };
+    abcd.AsSpan().ApplyEndianness(BigAndSmallEndianEncodingMode.ABCD);
+    Assert.Equal(new byte[] { 0x03, 0x02, 0x01 }, abcd);
   }
 
   [Fact]
