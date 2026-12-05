@@ -400,3 +400,6 @@ FodyWeavers.xsd
 *.sln.iml
 .idea/
 build
+
+# 本地参考资料（BestLib 快照）
+参考/

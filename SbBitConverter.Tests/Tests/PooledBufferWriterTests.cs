@@ -123,19 +123,19 @@ public class PooledBufferWriterTests
   }
 
   [Fact]
-  public void BestArrayPool_RentReturn_ReusesArray()
+  public void SbArrayPool_RentReturn_ReusesArray()
   {
-    var rented = BestArrayPool.Rent(64);
+    var rented = SbArrayPool.Rent(64);
     try
     {
       Assert.True(rented.Length >= 64);
     }
     finally
     {
-      BestArrayPool.Return(rented);
+      SbArrayPool.Return(rented);
     }
 
-    var rentedAgain = BestArrayPool.Rent(64);
+    var rentedAgain = SbArrayPool.Rent(64);
     try
     {
       // 私有池应归还同一数组
@@ -143,21 +143,21 @@ public class PooledBufferWriterTests
     }
     finally
     {
-      BestArrayPool.Return(rentedAgain);
+      SbArrayPool.Return(rentedAgain);
     }
   }
 
   [Fact]
-  public void BestArrayPool_Rent_ZeroOrNegative_ReturnsEmpty()
+  public void SbArrayPool_Rent_ZeroOrNegative_ReturnsEmpty()
   {
-    Assert.Same(Array.Empty<byte>(), BestArrayPool.Rent(0));
-    Assert.Same(Array.Empty<byte>(), BestArrayPool.Rent(-1));
+    Assert.Same(Array.Empty<byte>(), SbArrayPool.Rent(0));
+    Assert.Same(Array.Empty<byte>(), SbArrayPool.Rent(-1));
   }
 
   [Fact]
-  public void BestArrayPool_Return_NullOrEmpty_NoOp()
+  public void SbArrayPool_Return_NullOrEmpty_NoOp()
   {
-    BestArrayPool.Return(null);
-    BestArrayPool.Return(Array.Empty<byte>());
+    SbArrayPool.Return(null);
+    SbArrayPool.Return(Array.Empty<byte>());
   }
 }
