@@ -14,7 +14,7 @@ namespace SbBitConverter.SourceGenerator.Tests;
 ///       <item>诊断矩阵：SBSNG0001~005、SBSNG0007 各有正/反例，且出错时 <c>GeneratedSources</c> 为空。</item>
 ///       <item>生成文本：auto-generated 头、C# 7.3 语法、无闭包工厂、Lazy/非 Lazy、锁可见性、无接口列表。</item>
 ///       <item>真实编译：用 <see cref="LanguageVersion.CSharp7_3" /> 编译「用户源码 + 生成树」零错误，
-///         并覆盖 net9+ 的 BCL <c>Lock</c> 与低目标框架的回移 <c>Lock</c> 两条 <c>#if</c> 分支。</item>
+///         并覆盖 net9+ 的 BCL <c>Lock</c> 与低目标框架的 <c>object</c> 两条 <c>#if</c> 分支。</item>
 ///     </list>
 ///   </para>
 ///   <para>
@@ -137,7 +137,7 @@ public class SingletonGeneratorTests(ITestOutputHelper output)
     Assert.Contains("#if NET9_0_OR_GREATER", text, StringComparison.Ordinal);
     Assert.Contains("using __SbSingletonLock = global::System.Threading.Lock;", text, StringComparison.Ordinal);
     Assert.Contains(
-      "using __SbSingletonLock = global::Sb.Extensions.System.Threading.Lock;",
+      "using __SbSingletonLock = global::System.Object;",
       text, StringComparison.Ordinal);
     // 属性形态（非公开字段），避免 CS0628 且便于派生类访问
     Assert.Contains(
@@ -534,7 +534,7 @@ public class SingletonGeneratorTests(ITestOutputHelper output)
     Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
   }
 
-  // 四、真实编译：C# 7.3（最低消费方语言版本）+ 两条 Lock 分支
+  // 四、真实编译：C# 7.3（最低消费方语言版本）+ 两条锁分支
 
   [Fact]
   public void Generated_Source_Compiles_Under_CSharp7_3_On_Net9_Or_Greater()
@@ -547,13 +547,12 @@ public class SingletonGeneratorTests(ITestOutputHelper output)
   }
 
   [Fact]
-  public void Generated_Source_Compiles_Under_CSharp7_3_On_PreNet9_With_Backported_Lock()
+  public void Generated_Source_Compiles_Under_CSharp7_3_On_PreNet9_With_Object_Lock()
   {
-    // 消费方为 netstandard2.0 / net48 等：生成文件走 #else → 本库回移的 Lock（旧目标里是 public 类型）
+    // 消费方为 netstandard2.0 / net48 等：生成文件走 #else → object 锁
     var compilation = SingletonGeneratorTestHost.CompileWithGenerated(
       ValidSealedSource,
-      SingletonGeneratorTestHost.CSharp73Options,
-      includeLockPolyfill: true);
+      SingletonGeneratorTestHost.CSharp73Options);
 
     AssertCompilesClean(compilation);
   }
@@ -714,32 +713,15 @@ internal static class SingletonGeneratorTestHost
     preprocessorSymbols: ["NET9_0_OR_GREATER"]);
 
   /// <summary>
-  ///   低目标框架（&lt; net9.0）下 <c>Sb.Extensions.System.Threading.Lock</c> 的内存编译桩。
-  ///   <para>
-  ///     运行库本身不提供公共 <c>Lock</c> 回移类型（<c>Locker</c> 属性仅在 NET9+ 目标编译）；
-  ///     为了让单例生成代码的 <c>#else</c> 分支在内存编译里也能通过，补一个同形的空类型。
-  ///   </para>
+  ///   低目标框架（&lt; net9.0）下生成文件的锁别名指向 <see cref="object" />；内存编译无需任何桩类型。
   /// </summary>
-  private const string LockPolyfillSource = """
-    namespace Sb.Extensions.System.Threading
-    {
-        public sealed class Lock
-        {
-        }
-    }
-    """;
 
   public static CSharpCompilation CreateCompilation(
     string source,
     CSharpParseOptions parseOptions,
-    bool nullableEnable = false,
-    bool includeLockPolyfill = false)
+    bool nullableEnable = false)
   {
     var trees = new List<SyntaxTree> { CSharpSyntaxTree.ParseText(source, parseOptions) };
-    if (includeLockPolyfill)
-    {
-      trees.Add(CSharpSyntaxTree.ParseText(LockPolyfillSource, parseOptions));
-    }
 
     var options = new CSharpCompilationOptions(
       OutputKind.DynamicallyLinkedLibrary,
@@ -770,14 +752,13 @@ internal static class SingletonGeneratorTestHost
     return CreateDriver(parseOptions, trackSteps).RunGenerators(CreateCompilation(source, parseOptions));
   }
 
-  /// <summary>把生成树并入内存编译，返回「用户源码 + 生成代码 + 可选 Lock 桩」的完整编译。</summary>
+  /// <summary>把生成树并入内存编译，返回「用户源码 + 生成代码」的完整编译。</summary>
   public static CSharpCompilation CompileWithGenerated(
     string source,
     CSharpParseOptions parseOptions,
-    bool nullableEnable = false,
-    bool includeLockPolyfill = false)
+    bool nullableEnable = false)
   {
-    var compilation = CreateCompilation(source, parseOptions, nullableEnable, includeLockPolyfill);
+    var compilation = CreateCompilation(source, parseOptions, nullableEnable);
     var driver = CreateDriver(parseOptions, trackSteps: false).RunGenerators(compilation);
 
     var generatedTrees = driver.GetRunResult().Results
@@ -787,3 +768,4 @@ internal static class SingletonGeneratorTestHost
     return compilation.AddSyntaxTrees(generatedTrees);
   }
 }
+

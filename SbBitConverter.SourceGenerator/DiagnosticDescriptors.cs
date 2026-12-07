@@ -10,7 +10,7 @@ internal static class DiagnosticDescriptors
   private const string Category = "SbBitConverter.SourceGenerator";
 
   private const string HelpLinkBase =
-    "https://github.com/u2sb/SbBitConverter/blob/master/docs/source-generator-diagnostics.md";
+    "https://github.com/u2sb/SbBitConverter/blob/master/docs/reference/diagnostics.md";
 
   /// <summary>SBBIT0001：元素/字段类型为 <c>char</c> 或 <c>bool</c>，与 C/C++ 的字节宽度直觉冲突。</summary>
   /// <remarks>字段表若按 C/C++ 把 <c>char</c> 标为 1 字节，而 C# <c>char</c> 为 2 字节，容器会翻倍且帧长错位。bool 的 1 字节（unmanaged）与 4 字节（P-Invoke 默认）分属不同语义域，都正确。</remarks>
@@ -232,3 +232,4 @@ internal static class DiagnosticDescriptors
     "AnyCpu 下 IntPtr.Size 会随宿主变化；把尺寸表达式而不是常量写进产物可保证可重现构建。",
     HelpLinkBase + "#sbbit0015");
 }
+

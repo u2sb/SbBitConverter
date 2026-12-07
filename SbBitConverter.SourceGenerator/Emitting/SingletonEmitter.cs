@@ -11,7 +11,7 @@ internal static class SingletonEmitter
 
   private const string AsyncLockType = "global::Sb.Extensions.System.Threading.AsyncLock";
 
-  /// <summary>锁类型的文件内别名：net9.0+ 指向 BCL，旧目标指向本库回移实现。</summary>
+  /// <summary>锁类型的文件内别名：net9.0+ 指向 BCL 的 Lock，旧目标回退为 object。</summary>
   private const string LockAlias = "__SbSingletonLock";
 
   private const string HolderTypeName = "__SbSingletonHolder";
@@ -28,11 +28,11 @@ internal static class SingletonEmitter
 
     if (model.GenerateLocks)
     {
-      // 消费方的 TFM 未知：用别名把「BCL Lock / 本库回移 Lock」的分裂收敛到生成文件顶部。
+      // 消费方的 TFM 未知：net9.0+ 用 BCL 的 Lock，旧目标没有该类型，用 object 支撑 lock 语句。
       sb.AppendLine("#if NET9_0_OR_GREATER");
       sb.AppendLine("using " + LockAlias + " = global::System.Threading.Lock;");
       sb.AppendLine("#else");
-      sb.AppendLine("using " + LockAlias + " = global::Sb.Extensions.System.Threading.Lock;");
+      sb.AppendLine("using " + LockAlias + " = global::System.Object;");
       sb.AppendLine("#endif");
       sb.AppendLine();
     }
@@ -203,7 +203,7 @@ internal static class SingletonEmitter
     sb.AppendLine();
 
     sb.Append(memberIndent)
-      .AppendLine("/// <summary>同步锁，用于保护单例内的共享状态（net9.0+ 为 System.Threading.Lock，旧目标为本库回移实现）。</summary>");
+      .AppendLine("/// <summary>同步锁，用于保护单例内的共享状态（net9.0+ 为 System.Threading.Lock，旧目标为 object）。</summary>");
     sb.Append(memberIndent)
       .Append(visibility)
       .Append(' ')

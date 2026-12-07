@@ -10,7 +10,7 @@ internal static class SingletonDiagnosticDescriptors
   private const string Category = "SbBitConverter.SourceGenerator";
 
   private const string HelpLinkBase =
-    "https://github.com/u2sb/SbBitConverter/blob/master/docs/source-generator-diagnostics.md";
+    "https://github.com/u2sb/SbBitConverter/blob/master/docs/reference/diagnostics.md";
 
   /// <summary>SBSNG0001：目标类型不是 <c>partial</c>。</summary>
   /// <remarks><c>Instance</c> 与锁成员位于同一类型的另一个分部；非 partial 时编译器无法合并，用户会在自己的文件里看到 CS0260，且拿不到任何单例成员。</remarks>
@@ -88,3 +88,4 @@ internal static class SingletonDiagnosticDescriptors
     "生成器无条件生成这三个成员；同名手写成员会导致重复定义或被隐藏。",
     HelpLinkBase + "#sbsng0007");
 }
+
