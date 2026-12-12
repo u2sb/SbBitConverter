@@ -122,7 +122,7 @@ UInt128 ToUInt128(bool useBigEndianMode = false);
 | 类型 | 说明 |
 |---|---|
 | `AsyncLock` | 可重入异步锁，释放须 LIFO；每次获取一次装箱分配 |
-| `ReaderWriterLockSlimExtensions` | `Read()` / `Write()` / `UpgradeableRead()` 作用域 |
+| `ReaderWriterLockSlimExtensions` | `EnterReadLockScope()` / `EnterWriteLockScope()` / `EnterUpgradeableReadLockScope()` 作用域 |
 | `SingletonAttribute` | `Sb.Extensions.Singletons`；`Lazy = true`、`GenerateLocks = true` |
 | `Singleton<T>` | 旧版基类，`[Obsolete]` |
 | `FloatExtension` | `float` / `double` 的容差比较 `IsEquals` |
