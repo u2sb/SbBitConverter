@@ -80,7 +80,10 @@ internal static class ArrayModelBuilder
       generateExtendedApi,
       contract.InferredElementSize.Channel == SizeChannel.PlatformPointer,
       shape.TypeLocation,
-      shape.IsRecordStruct);
+      shape.IsRecordStruct,
+      contract.InferredElementSize.Channel == SizeChannel.UnsafeSizeOf
+        ? TypeSizedAccessResolver.Resolve(elementType)
+        : TypeSizedAccess.InstanceReadFromBytes);
 
     return BuildResult<ArrayModel>.From(model, result.Diagnostics.ToArray());
   }

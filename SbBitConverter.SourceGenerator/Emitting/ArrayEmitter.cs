@@ -24,6 +24,12 @@ internal static class ArrayEmitter
     var length = model.Length;
     var mode = model.Mode;
 
+    // 元素尺寸来自显式声明而实际尺寸运行期才知（自定义 struct / 指针宽度）时，生成运行期守卫：
+    // Unsafe.SizeOf 是 JIT 常量，尺寸一致时该分支整体消除。
+    var needsElementSizeGuard = !model.IsBaseType || model.UsesPointerWidth;
+    // 没有实例 ReadFromBytes 但提供序列化构造器的元素，读取改走构造器，避免整块变换。
+    var isConstructorElement = model.ElementAccess == TypeSizedAccess.Constructor;
+
     var readonlyPrefix = isReadonlyStruct ? "readonly " : string.Empty;
     var spanPrefix = isReadonlyStruct ? "ReadOnly" : string.Empty;
 
@@ -56,6 +62,11 @@ internal static class ArrayEmitter
       $"  public {structName}(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){mode})");
     sb.AppendLine("  {");
     sb.AppendLine($"    CheckLength(data, Unsafe.SizeOf<{structName}>());");
+    if (needsElementSizeGuard)
+    {
+      EmitElementSizeGuard(sb, elementTypeName, elementSize);
+    }
+
     if (model.IsBaseType)
     {
       // 基元元素：整体 memcpy + 按元素尺寸就地转换，mode 分派只做一次。
@@ -63,13 +74,16 @@ internal static class ArrayEmitter
     }
     else
     {
-      // 自定义元素：逐元素调用其自身的 ReadFromBytes。
+      // 自定义元素：逐元素构造或调用其自身的 ReadFromBytes。
       sb.AppendLine($"    var items = {writableAnchor};");
       sb.AppendLine($"    for (var i = 0; i < {length}; i++)");
       sb.AppendLine("    {");
-      // readonly 容器与可变容器走同一写路径：构造函数已用 Unsafe.AsRef 取得可写 Span，
-      // items[i] = default; items[i].ReadFromBytes(...) 同样合法。
-      sb.AppendLine($"      items[i] = default; items[i].ReadFromBytes(data.Slice(i * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine(isConstructorElement
+        // readonly 容器与可变容器走同一写路径：构造函数已用 Unsafe.AsRef 取得可写 Span。
+        ? $"      items[i] = new {elementTypeName}(data.Slice(i * {elementSize}, {elementSize}), mode);"
+        // readonly 容器与可变容器走同一写路径：构造函数已用 Unsafe.AsRef 取得可写 Span，
+        // items[i] = default; items[i].ReadFromBytes(...) 同样合法。
+        : $"      items[i] = default; items[i].ReadFromBytes(data.Slice(i * {elementSize}, {elementSize}), mode);");
       sb.AppendLine("    }");
     }
 
@@ -91,11 +105,24 @@ internal static class ArrayEmitter
     sb.AppendLine("  }");
     sb.AppendLine();
 
+    // 拦截单值扩展的 bool 重载：容器按元素编码，落到该重载会把整个容器当作单个值整块变换。
+    sb.AppendLine("  /// <summary>定长容器按元素编码，不支持单值的 bool 重载。</summary>");
+    sb.AppendLine("  /// <param name=\"useBigEndianMode\">不适用。</param>");
+    sb.AppendLine("  /// <exception cref=\"NotSupportedException\">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>");
+    sb.AppendLine("  [Obsolete(\"定长容器请使用 ToByteArray(BigAndSmallEndianEncodingMode)；bool 重载是单值扩展，会把容器当作单个值整块变换\", true)]");
+    sb.AppendLine("  public byte[] ToByteArray(bool useBigEndianMode) => throw new NotSupportedException();");
+    sb.AppendLine();
+
     sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
     sb.AppendLine(
       $"  public void WriteTo(Span<byte> span, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){mode})");
     sb.AppendLine("  {");
     sb.AppendLine($"    CheckLength(span, Unsafe.SizeOf<{structName}>());");
+    if (needsElementSizeGuard)
+    {
+      EmitElementSizeGuard(sb, elementTypeName, elementSize);
+    }
+
     if (model.IsBaseType)
     {
       // WriteBulk 必须写出显式类型实参：T 只用于 ReadOnlySpan<T> 参数，C# 12 / Roslyn 4.8
@@ -123,6 +150,11 @@ internal static class ArrayEmitter
         $"  public void ReadFromBytes(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){mode})");
       sb.AppendLine("  {");
       sb.AppendLine($"    CheckLength(data, Unsafe.SizeOf<{structName}>());");
+      if (needsElementSizeGuard)
+      {
+        EmitElementSizeGuard(sb, elementTypeName, elementSize);
+      }
+
       if (model.IsBaseType)
       {
         sb.AppendLine($"    ReadBulk(data, AsSpan(), {elementSize}, mode);");
@@ -132,11 +164,25 @@ internal static class ArrayEmitter
         sb.AppendLine("    var items = AsSpan();");
         sb.AppendLine($"    for (var i = 0; i < {length}; i++)");
         sb.AppendLine("    {");
-        sb.AppendLine($"      items[i].ReadFromBytes(data.Slice(i * {elementSize}, {elementSize}), mode);");
+        sb.AppendLine(isConstructorElement
+          ? $"      items[i] = new {elementTypeName}(data.Slice(i * {elementSize}, {elementSize}), mode);"
+          : $"      items[i].ReadFromBytes(data.Slice(i * {elementSize}, {elementSize}), mode);");
         sb.AppendLine("    }");
       }
 
       sb.AppendLine("  }");
+      sb.AppendLine();
+    }
+    else
+    {
+      // readonly 容器没有可写路径，不发射真实现；改为报错占位，拦截会整块变换的泛型扩展。
+      sb.AppendLine("  /// <summary>readonly 容器的元素不可写，不支持原地解码。</summary>");
+      sb.AppendLine("  /// <param name=\"data\">不适用。</param>");
+      sb.AppendLine("  /// <param name=\"mode\">不适用。</param>");
+      sb.AppendLine("  /// <exception cref=\"NotSupportedException\">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>");
+      sb.AppendLine("  [Obsolete(\"readonly 容器的元素不可写，请改用构造器解码；该调用会落到单值扩展把容器整块变换\", true)]");
+      sb.AppendLine(
+        $"  public void ReadFromBytes(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){mode}) => throw new NotSupportedException();");
       sb.AppendLine();
     }
 
@@ -157,6 +203,11 @@ internal static class ArrayEmitter
     sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
     sb.AppendLine($"  public {spanPrefix}Span<{elementTypeName}> AsSpan()");
     sb.AppendLine("  {");
+    if (needsElementSizeGuard)
+    {
+      EmitElementSizeGuard(sb, elementTypeName, elementSize);
+    }
+
     sb.AppendLine($"    return Create{spanPrefix}Span({(isReadonlyStruct ? "in" : "ref")} _item0, {length});");
     sb.AppendLine("  }");
     sb.AppendLine();
@@ -173,7 +224,7 @@ internal static class ArrayEmitter
     // additive 扩展 API：唯一分支点，包住一个独立方法。
     if (model.GenerateExtendedApi)
     {
-      EmitExtendedApi(sb, model, elementSize);
+      EmitExtendedApi(sb, model, elementSize, needsElementSizeGuard, isConstructorElement);
     }
 
     sb.AppendLine("}");
@@ -188,7 +239,12 @@ internal static class ArrayEmitter
 
   /// <summary>additive 扩展 API 的唯一入口，由 <see cref="Emit" /> 中的单个 <c>if</c> 调用。</summary>
   /// <remarks>关闭开关时既有发射逻辑不受影响，产物与无扩展 API 时逐字节一致。</remarks>
-  private static void EmitExtendedApi(StringBuilder sb, ArrayModel model, int elementSize)
+  private static void EmitExtendedApi(
+    StringBuilder sb,
+    ArrayModel model,
+    int elementSize,
+    bool needsElementSizeGuard,
+    bool isConstructorElement)
   {
     var structName = model.StructName;
     var elementTypeName = model.ElementTypeName;
@@ -268,6 +324,11 @@ internal static class ArrayEmitter
     sb.AppendLine("    /// <param name=\"view\">创建的视图。</param>");
     sb.AppendLine("    public static bool TryCreate(Span<byte> buffer, out View view)");
     sb.AppendLine("    {");
+    if (needsElementSizeGuard)
+    {
+      EmitElementSizeGuard(sb, elementTypeName, elementSize, "      ");
+    }
+
     sb.AppendLine($"      if (buffer.Length < {sizeOf})");
     sb.AppendLine("      {");
     sb.AppendLine("        view = default;");
@@ -311,6 +372,12 @@ internal static class ArrayEmitter
     if (isBaseType)
     {
       sb.AppendLine($"      return __buffer.Slice(index * {elementSize}, {elementSize}).ToT<{elementTypeName}>(mode);");
+    }
+    else if (isConstructorElement)
+    {
+      sb.AppendLine(
+        $"      var value = new {elementTypeName}(__buffer.Slice(index * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("      return value;");
     }
     else
     {
@@ -390,8 +457,9 @@ internal static class ArrayEmitter
       sb.AppendLine($"      var items = MemoryMarshal.Cast<byte, {elementTypeName}>(__buffer[..{sizeOf}]);");
       sb.AppendLine($"      for (var i = 0; i < {length}; i++)");
       sb.AppendLine("      {");
-      sb.AppendLine(
-        $"        items[i] = default; items[i].ReadFromBytes(source.Slice(i * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine(isConstructorElement
+        ? $"        items[i] = new {elementTypeName}(source.Slice(i * {elementSize}, {elementSize}), mode);"
+        : $"        items[i] = default; items[i].ReadFromBytes(source.Slice(i * {elementSize}, {elementSize}), mode);");
       sb.AppendLine("      }");
     }
 
@@ -414,6 +482,11 @@ internal static class ArrayEmitter
     sb.AppendLine("    /// <param name=\"view\">创建的视图。</param>");
     sb.AppendLine("    public static bool TryCreate(ReadOnlySpan<byte> buffer, out ReadOnlyView view)");
     sb.AppendLine("    {");
+    if (needsElementSizeGuard)
+    {
+      EmitElementSizeGuard(sb, elementTypeName, elementSize, "      ");
+    }
+
     sb.AppendLine($"      if (buffer.Length < {sizeOf})");
     sb.AppendLine("      {");
     sb.AppendLine("        view = default;");
@@ -458,6 +531,12 @@ internal static class ArrayEmitter
     {
       sb.AppendLine($"      return __buffer.Slice(index * {elementSize}, {elementSize}).ToT<{elementTypeName}>(mode);");
     }
+    else if (isConstructorElement)
+    {
+      sb.AppendLine(
+        $"      var value = new {elementTypeName}(__buffer.Slice(index * {elementSize}, {elementSize}), mode);");
+      sb.AppendLine("      return value;");
+    }
     else
     {
       sb.AppendLine($"      var value = default({elementTypeName});");
@@ -491,6 +570,18 @@ internal static class ArrayEmitter
 
     sb.AppendLine("    }");
     sb.AppendLine("  }");
+  }
+
+  /// <summary>发射元素尺寸运行期守卫：实际尺寸与 ElementSize 配置不一致时抛出，防止容器越界。</summary>
+  /// <remarks><c>Unsafe.SizeOf</c> 是 JIT 常量，尺寸一致时该分支整体消除。</remarks>
+  private static void EmitElementSizeGuard(StringBuilder sb, string elementTypeName, int elementSize, string indent = "    ")
+  {
+    sb.AppendLine($"{indent}if (Unsafe.SizeOf<{elementTypeName}>() != {elementSize})");
+    sb.AppendLine(indent + "{");
+    sb.AppendLine(
+      $"{indent}  throw new InvalidOperationException($\"元素实际尺寸 {{Unsafe.SizeOf<{elementTypeName}>()}} 与 ElementSize 配置 {elementSize} 不一致，容器布局与元素视图不符\");");
+    sb.AppendLine(indent + "}");
+    sb.AppendLine();
   }
 
   /// <summary>按元素尺寸取 <c>StructLayout.Pack</c>（与原实现一致：取 elementSize 的最大 2 的幂因子，上限 128）。</summary>

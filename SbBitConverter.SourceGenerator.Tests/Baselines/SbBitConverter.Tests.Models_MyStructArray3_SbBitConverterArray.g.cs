@@ -15,6 +15,11 @@ partial struct MyStructArray3
   public MyStructArray3(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)1)
   {
     CheckLength(data, Unsafe.SizeOf<MyStructArray3>());
+    if (Unsafe.SizeOf<SbBitConverter.Tests.Models.MyStruct>() != 16)
+    {
+      throw new InvalidOperationException($"元素实际尺寸 {Unsafe.SizeOf<SbBitConverter.Tests.Models.MyStruct>()} 与 ElementSize 配置 16 不一致，容器布局与元素视图不符");
+    }
+
     var items = CreateSpan(ref Unsafe.AsRef(in _item0), 3);
     for (var i = 0; i < 3; i++)
     {
@@ -32,16 +37,34 @@ partial struct MyStructArray3
     return data;
   }
 
+  /// <summary>定长容器按元素编码，不支持单值的 bool 重载。</summary>
+  /// <param name="useBigEndianMode">不适用。</param>
+  /// <exception cref="NotSupportedException">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>
+  [Obsolete("定长容器请使用 ToByteArray(BigAndSmallEndianEncodingMode)；bool 重载是单值扩展，会把容器当作单个值整块变换", true)]
+  public byte[] ToByteArray(bool useBigEndianMode) => throw new NotSupportedException();
+
   [MethodImpl(MethodImplOptions.AggressiveInlining)]
   public void WriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)1)
   {
     CheckLength(span, Unsafe.SizeOf<MyStructArray3>());
+    if (Unsafe.SizeOf<SbBitConverter.Tests.Models.MyStruct>() != 16)
+    {
+      throw new InvalidOperationException($"元素实际尺寸 {Unsafe.SizeOf<SbBitConverter.Tests.Models.MyStruct>()} 与 ElementSize 配置 16 不一致，容器布局与元素视图不符");
+    }
+
     var items = AsSpan();
     for (var i = 0; i < 3; i++)
     {
       items[i].WriteTo(span.Slice(i * 16, 16), mode);
     }
   }
+
+  /// <summary>readonly 容器的元素不可写，不支持原地解码。</summary>
+  /// <param name="data">不适用。</param>
+  /// <param name="mode">不适用。</param>
+  /// <exception cref="NotSupportedException">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>
+  [Obsolete("readonly 容器的元素不可写，请改用构造器解码；该调用会落到单值扩展把容器整块变换", true)]
+  public void ReadFromBytes(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)1) => throw new NotSupportedException();
 
   public int Length => 3;
   public int Count => 3;
@@ -58,6 +81,11 @@ partial struct MyStructArray3
   [MethodImpl(MethodImplOptions.AggressiveInlining)]
   public ReadOnlySpan<SbBitConverter.Tests.Models.MyStruct> AsSpan()
   {
+    if (Unsafe.SizeOf<SbBitConverter.Tests.Models.MyStruct>() != 16)
+    {
+      throw new InvalidOperationException($"元素实际尺寸 {Unsafe.SizeOf<SbBitConverter.Tests.Models.MyStruct>()} 与 ElementSize 配置 16 不一致，容器布局与元素视图不符");
+    }
+
     return CreateReadOnlySpan(in _item0, 3);
   }
 

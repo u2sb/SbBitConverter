@@ -101,7 +101,7 @@ using (_rw.EnterWriteLockScope())
 
 | 场景 | 用什么 |
 |---|---|
-| 一个线程写、一个线程读，覆盖最旧 | `SpscRingBuffer<T>` |
+| 单写多读（消费单线程），覆盖最旧 | `SpscRingBuffer<T>` |
 | 单线程队列 + 按索引访问 | `FixedSizeRingBuffer<T>` |
 | 多线程短临界区 | `lock`；单例里用 `[Singleton]` 生成的 `Locker` |
 | 临界区里有 `await` | `AsyncLock` 或 `AsyncFixedSizeRingBuffer<T>` |

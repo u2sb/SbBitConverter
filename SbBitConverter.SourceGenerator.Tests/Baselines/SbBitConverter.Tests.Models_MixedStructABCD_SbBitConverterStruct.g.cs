@@ -13,6 +13,12 @@ partial struct MixedStructABCD
   public MixedStructABCD(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)1)
   {
     CheckLength(data, Unsafe.SizeOf<MixedStructABCD>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<MixedStructABCD>() == 8)
+    {
+      this = global::System.Runtime.InteropServices.MemoryMarshal.Read<MixedStructABCD>(data);
+      return;
+    }
+
     this.S1 = data.Slice(0, 2).ToT<short>(mode);
     this.S2 = data.Slice(2, 2).ToT<short>(mode);
     this.I = data.Slice(4, 4).ToT<int>(mode);
@@ -27,10 +33,22 @@ partial struct MixedStructABCD
     return data;
   }
 
+  /// <summary>定长容器按元素编码，不支持单值的 bool 重载。</summary>
+  /// <param name="useBigEndianMode">不适用。</param>
+  /// <exception cref="NotSupportedException">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>
+  [Obsolete("定长容器请使用 ToByteArray(BigAndSmallEndianEncodingMode)；bool 重载是单值扩展，会把容器当作单个值整块变换", true)]
+  public byte[] ToByteArray(bool useBigEndianMode) => throw new NotSupportedException();
+
   [MethodImpl(MethodImplOptions.AggressiveInlining)]
   public void WriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)1)
   {
     CheckLength(span, Unsafe.SizeOf<MixedStructABCD>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<MixedStructABCD>() == 8)
+    {
+      global::System.Runtime.InteropServices.MemoryMarshal.AsBytes(CreateReadOnlySpan(in this, 1)).CopyTo(span);
+      return;
+    }
+
     this.S1.WriteTo<short>(span.Slice(0, 2), mode);
     this.S2.WriteTo<short>(span.Slice(2, 2), mode);
     this.I.WriteTo<int>(span.Slice(4, 4), mode);
@@ -41,6 +59,12 @@ partial struct MixedStructABCD
   public void ReadFromBytes(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)1)
   {
     CheckLength(data, Unsafe.SizeOf<MixedStructABCD>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<MixedStructABCD>() == 8)
+    {
+      this = global::System.Runtime.InteropServices.MemoryMarshal.Read<MixedStructABCD>(data);
+      return;
+    }
+
     this.S1 = data.Slice(0, 2).ToT<short>(mode);
     this.S2 = data.Slice(2, 2).ToT<short>(mode);
     this.I = data.Slice(4, 4).ToT<int>(mode);

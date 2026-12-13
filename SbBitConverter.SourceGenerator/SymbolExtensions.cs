@@ -121,7 +121,7 @@ internal static class SymbolExtensions
     return null;
   }
   /// <summary>用语法树判断 file 局部类型：<see cref="INamedTypeSymbol.IsFileLocal" /> 属性需要较新的 Roslyn，兼容层编译不可用。</summary>
-  private static bool IsFileLocalType(INamedTypeSymbol symbol) =>
+  internal static bool IsFileLocalType(INamedTypeSymbol symbol) =>
     symbol.DeclaringSyntaxReferences.Any(static r =>
       r.GetSyntax() is TypeDeclarationSyntax declaration
       && declaration.Modifiers.Any(static m => m.Text == "file"));

@@ -163,9 +163,9 @@ partial class SbBitConverter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T ToT<T>(BigAndSmallEndianEncodingMode mode) where T : unmanaged
     {
-      T value = default;
-      source.WriteTo(ref value, mode);
-      return value;
+      return mode == NativeMode
+        ? MemoryMarshal.Read<T>(source)
+        : ToTSlow<T>(source, mode);
     }
 
     /// <summary>
@@ -179,8 +179,10 @@ partial class SbBitConverter
     public void WriteTo<T>(ref T destination, BigAndSmallEndianEncodingMode mode) where T : unmanaged
     {
       destination = MemoryMarshal.Read<T>(source);
-      var span = AsByteSpan(ref destination);
-      span.ApplyEndianness(mode);
+      if (mode != NativeMode)
+      {
+        ApplyEndiannessSlow(AsByteSpan(ref destination), mode);
+      }
     }
 
 #if NET8_0_OR_GREATER
@@ -221,8 +223,12 @@ partial class SbBitConverter
   extension<T>(scoped in ReadOnlySpan<T> source) where T : unmanaged
   {
     /// <summary>
-    ///   解释为Span
+    ///   解释为 Span
     /// </summary>
+    /// <remarks>
+    ///   ⚠️ 返回的是可写视图：写入会直接改写只读源背后的存储。
+    ///   仅在确认底层存储允许写入时使用；对字符串字面量、只读内存映射等调用会导致访问冲突或数据损坏。
+    /// </remarks>
     /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Span<T> AsSpan()
@@ -444,9 +450,9 @@ partial class SbBitConverter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T ToT<T>(BigAndSmallEndianEncodingMode mode) where T : unmanaged
     {
-      T value = default;
-      source.WriteTo(ref value, mode);
-      return value;
+      return mode == NativeMode
+        ? MemoryMarshal.Read<T>(source)
+        : ToTSlow<T>(source, mode);
     }
 
     /// <summary>
@@ -460,8 +466,10 @@ partial class SbBitConverter
     public void WriteTo<T>(scoped ref T destination, BigAndSmallEndianEncodingMode mode) where T : unmanaged
     {
       destination = MemoryMarshal.Read<T>(source);
-      var span = AsByteSpan(ref destination);
-      span.ApplyEndianness(mode);
+      if (mode != NativeMode)
+      {
+        ApplyEndiannessSlow(AsByteSpan(ref destination), mode);
+      }
     }
 
 #if NET8_0_OR_GREATER

@@ -61,7 +61,8 @@ internal static class ValidationRules
       new ValidationRule(PipelineKind.Struct, ValidationStage.Size, "SBBIT0002", CheckStructFieldSupport,
         "002 描述的是“字段被跳过”，只有结构体管线逐字段发射时才成立"),
       new ValidationRule(PipelineKind.Struct, ValidationStage.Size, "SBBIT0001", CheckStructFieldTrap,
-        "字段侧 char/bool 提示；数组元素侧由同 ID 的 CheckElementTypeTrap 报告"));
+        "字段侧 char/bool 提示；数组元素侧由同 ID 的 CheckElementTypeTrap 报告"),
+      new ValidationRule(PipelineKind.Array | PipelineKind.Struct, ValidationStage.Size, "SBBIT0016", CheckUnattributedComposite));
 
   // 输入
 
@@ -366,6 +367,46 @@ internal static class ValidationRules
     return diagnostics.Count == 0 ? RuleOutcome.Pass : RuleOutcome.Info(diagnostics.ToArray());
   }
 
+  /// <summary>SBBIT0016：未标注容器的多字段复合类型只能整块变换字节序，需提示标注。</summary>
+  private static RuleOutcome CheckUnattributedComposite(ValidationContext context)
+  {
+    if (context.Pipeline == PipelineKind.Array)
+    {
+      var element = context.ElementType;
+      if (element is null
+          || TypeSizedAccessResolver.Resolve(element) != TypeSizedAccess.GenericExtension
+          || !TypeSizedAccessResolver.IsUnattributedComposite(element))
+      {
+        return RuleOutcome.Pass;
+      }
+
+      return RuleOutcome.Info(DiagnosticInfo.Create(
+        DiagnosticDescriptors.UnattributedCompositeType,
+        context.Location,
+        context.ElementTypeName));
+    }
+
+    var contract = context.Struct;
+    if (contract is null)
+    {
+      return RuleOutcome.Pass;
+    }
+
+    var diagnostics = new List<DiagnosticInfo>(4);
+    foreach (var field in contract.Fields)
+    {
+      if (field.Access == TypeSizedAccess.GenericExtension && field.IsUnattributedComposite)
+      {
+        diagnostics.Add(DiagnosticInfo.Create(
+          DiagnosticDescriptors.UnattributedCompositeType,
+          field.Location?.ToLocation(),
+          field.TypeName));
+      }
+    }
+
+    return diagnostics.Count == 0 ? RuleOutcome.Pass : RuleOutcome.Info(diagnostics.ToArray());
+  }
+
 
   private static string? GetFieldSupportReason(FieldModel field)
   {
@@ -403,11 +444,8 @@ internal static class ValidationRules
       yield return name;
     }
 
-    // 可写容器（非 readonly）才发射 ReadFromBytes；readonly 容器整段不发射。
-    if (!context.Shape.IsReadonlyStruct)
-    {
-      yield return "ReadFromBytes";
-    }
+    // ReadFromBytes 总会发射：可写容器发射真实现，readonly 容器发射报错占位（见生成产物契约）。
+    yield return "ReadFromBytes";
 
     if (!context.GenerateExtendedApi)
     {

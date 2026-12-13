@@ -282,6 +282,7 @@ public class DiagnosticTests(ITestOutputHelper output)
     Assert.Equal(0, byId.GetValueOrDefault("SBBIT0010"));
     Assert.Equal(0, byId.GetValueOrDefault("SBBIT0011"));
     Assert.Equal(0, byId.GetValueOrDefault("SBBIT0012"));
+    Assert.Equal(0, byId.GetValueOrDefault("SBBIT0016"));
 
     Assert.Empty(diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error));
   }
@@ -543,5 +544,125 @@ public class DiagnosticTests(ITestOutputHelper output)
 
     Assert.Equal(2, hits.Length);
     Assert.All(hits, static d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
+  }
+
+  // SBBIT0016：未标注容器的多字段复合类型按整块变换
+
+  [Fact]
+  public void Unattributed_Composite_Element_Warns_0016()
+  {
+    var body = $$"""
+      namespace Probe
+      {
+        {{CustomStruct}}
+
+        [SbBitConverterArray(typeof(CustomElem), 2, ElementSize = 8)]
+        public partial struct Arr { }
+      }
+      """;
+
+    var hit = Assert.Single(DiagnosticsOf(body), static d => d.Id == "SBBIT0016");
+    Assert.Equal(DiagnosticSeverity.Warning, hit.Severity);
+    Assert.Contains("CustomElem", hit.GetMessage(), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Attributed_Composite_Element_Does_Not_Warn_0016()
+  {
+    var body = """
+      namespace Probe
+      {
+        [SbBitConverterStruct]
+        [StructLayout(LayoutKind.Explicit, Size = 4)]
+        public partial struct Inner
+        {
+          [FieldOffset(0)] public int A;
+        }
+
+        [SbBitConverterArray(typeof(Inner), 2, ElementSize = 4)]
+        public partial struct Arr { }
+      }
+      """;
+
+    Assert.DoesNotContain(DiagnosticsOf(body), static d => d.Id == "SBBIT0016");
+  }
+
+  [Fact]
+  public void Single_Field_Plain_Struct_Does_Not_Warn_0016()
+  {
+    // 单字段包装整块变换与逐字段等价，不是缺陷。
+    var body = """
+      namespace Probe
+      {
+        public struct Wrapper { public int A; }
+
+        [SbBitConverterArray(typeof(Wrapper), 2, ElementSize = 4)]
+        public partial struct Arr { }
+
+        [SbBitConverterStruct]
+        [StructLayout(LayoutKind.Explicit, Size = 4)]
+        public partial struct Holder
+        {
+          [FieldOffset(0)] public Wrapper Value;
+        }
+      }
+      """;
+
+    Assert.DoesNotContain(DiagnosticsOf(body), static d => d.Id == "SBBIT0016");
+  }
+
+  [Fact]
+  public void Unattributed_Composite_Field_Warns_0016_Per_Field()
+  {
+    var body = $$"""
+      namespace Probe
+      {
+        {{CustomStruct}}
+
+        [SbBitConverterStruct]
+        [StructLayout(LayoutKind.Explicit, Size = 8)]
+        public partial struct Holder
+        {
+          [FieldOffset(0)] public CustomElem Value;
+        }
+      }
+      """;
+
+    var hit = Assert.Single(DiagnosticsOf(body), static d => d.Id == "SBBIT0016");
+    Assert.Equal(DiagnosticSeverity.Warning, hit.Severity);
+    Assert.Contains("CustomElem", hit.GetMessage(), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Constructor_Sourced_Composite_Does_Not_Warn_0016()
+  {
+    // 提供了序列化构造器与实例 WriteTo 的类型走构造器逐字段读取，不是整块变换。
+    var body = """
+      namespace Probe
+      {
+        public struct HandWritten
+        {
+          public int A;
+          public int B;
+
+          public HandWritten(ReadOnlySpan<byte> data, BigAndSmallEndianEncodingMode mode)
+          {
+            A = data.Slice(0, 4).ToT<int>(mode);
+            B = data.Slice(4, 4).ToT<int>(mode);
+          }
+
+          public void WriteTo(Span<byte> span, BigAndSmallEndianEncodingMode mode)
+          {
+            A.WriteTo<int>(span.Slice(0, 4), mode);
+            B.WriteTo<int>(span.Slice(4, 4), mode);
+          }
+        }
+
+        [SbBitConverterArray(typeof(HandWritten), 2, ElementSize = 8)]
+        public partial struct Arr { }
+      }
+      """;
+
+    Assert.DoesNotContain(DiagnosticsOf(body), static d => d.Id == "SBBIT0016");
   }
 }

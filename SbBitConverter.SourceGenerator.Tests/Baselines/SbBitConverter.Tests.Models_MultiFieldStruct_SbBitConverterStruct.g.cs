@@ -13,6 +13,12 @@ partial struct MultiFieldStruct
   public MultiFieldStruct(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(data, Unsafe.SizeOf<MultiFieldStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<MultiFieldStruct>() == 8)
+    {
+      this = global::System.Runtime.InteropServices.MemoryMarshal.Read<MultiFieldStruct>(data);
+      return;
+    }
+
     this.B0 = data.Slice(0, 1).ToT<byte>(mode);
     this.B1 = data.Slice(1, 1).ToT<byte>(mode);
     this.B2 = data.Slice(2, 1).ToT<byte>(mode);
@@ -29,10 +35,22 @@ partial struct MultiFieldStruct
     return data;
   }
 
+  /// <summary>定长容器按元素编码，不支持单值的 bool 重载。</summary>
+  /// <param name="useBigEndianMode">不适用。</param>
+  /// <exception cref="NotSupportedException">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>
+  [Obsolete("定长容器请使用 ToByteArray(BigAndSmallEndianEncodingMode)；bool 重载是单值扩展，会把容器当作单个值整块变换", true)]
+  public byte[] ToByteArray(bool useBigEndianMode) => throw new NotSupportedException();
+
   [MethodImpl(MethodImplOptions.AggressiveInlining)]
   public void WriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(span, Unsafe.SizeOf<MultiFieldStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<MultiFieldStruct>() == 8)
+    {
+      global::System.Runtime.InteropServices.MemoryMarshal.AsBytes(CreateReadOnlySpan(in this, 1)).CopyTo(span);
+      return;
+    }
+
     this.B0.WriteTo<byte>(span.Slice(0, 1), mode);
     this.B1.WriteTo<byte>(span.Slice(1, 1), mode);
     this.B2.WriteTo<byte>(span.Slice(2, 1), mode);
@@ -45,6 +63,12 @@ partial struct MultiFieldStruct
   public void ReadFromBytes(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(data, Unsafe.SizeOf<MultiFieldStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<MultiFieldStruct>() == 8)
+    {
+      this = global::System.Runtime.InteropServices.MemoryMarshal.Read<MultiFieldStruct>(data);
+      return;
+    }
+
     this.B0 = data.Slice(0, 1).ToT<byte>(mode);
     this.B1 = data.Slice(1, 1).ToT<byte>(mode);
     this.B2 = data.Slice(2, 1).ToT<byte>(mode);

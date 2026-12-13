@@ -13,6 +13,12 @@ partial struct PropertyStruct
   public PropertyStruct(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(data, Unsafe.SizeOf<PropertyStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<PropertyStruct>() == 8)
+    {
+      this = global::System.Runtime.InteropServices.MemoryMarshal.Read<PropertyStruct>(data);
+      return;
+    }
+
     this.Value = data.Slice(0, 4).ToT<int>(mode);
     this.Factor = data.Slice(4, 4).ToT<float>(mode);
 
@@ -26,10 +32,22 @@ partial struct PropertyStruct
     return data;
   }
 
+  /// <summary>定长容器按元素编码，不支持单值的 bool 重载。</summary>
+  /// <param name="useBigEndianMode">不适用。</param>
+  /// <exception cref="NotSupportedException">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>
+  [Obsolete("定长容器请使用 ToByteArray(BigAndSmallEndianEncodingMode)；bool 重载是单值扩展，会把容器当作单个值整块变换", true)]
+  public byte[] ToByteArray(bool useBigEndianMode) => throw new NotSupportedException();
+
   [MethodImpl(MethodImplOptions.AggressiveInlining)]
   public void WriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(span, Unsafe.SizeOf<PropertyStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<PropertyStruct>() == 8)
+    {
+      global::System.Runtime.InteropServices.MemoryMarshal.AsBytes(CreateReadOnlySpan(in this, 1)).CopyTo(span);
+      return;
+    }
+
     this.Value.WriteTo<int>(span.Slice(0, 4), mode);
     this.Factor.WriteTo<float>(span.Slice(4, 4), mode);
 
@@ -39,6 +57,12 @@ partial struct PropertyStruct
   public void ReadFromBytes(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(data, Unsafe.SizeOf<PropertyStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<PropertyStruct>() == 8)
+    {
+      this = global::System.Runtime.InteropServices.MemoryMarshal.Read<PropertyStruct>(data);
+      return;
+    }
+
     this.Value = data.Slice(0, 4).ToT<int>(mode);
     this.Factor = data.Slice(4, 4).ToT<float>(mode);
 

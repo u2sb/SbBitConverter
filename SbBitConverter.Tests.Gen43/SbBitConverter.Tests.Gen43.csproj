@@ -10,6 +10,8 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
+    <!-- 与 SbBitConverter.Tests 相同：T3Fixtures 刻意覆盖 SBBIT0016 的目标形态，生成器诊断不支持文件内 #pragma，故项目级关闭。 -->
+    <NoWarn>$(NoWarn);SBBIT0016</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

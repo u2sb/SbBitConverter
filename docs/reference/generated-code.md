@@ -40,7 +40,25 @@ public void ReadFromBytes(ReadOnlySpan<byte> data, BigAndSmallEndianEncodingMode
 
 每个字段的读写是一行 `data.Slice(offset, size).ToT<T>(mode)` 或 `field.WriteTo(span.Slice(...), mode)`。偏移来自你的 `[FieldOffset]`，生成器不重新计算。
 
-`readonly struct` 不发射 `ReadFromBytes`。字段只在构造器里赋值，没有可写路径。
+## 本机字节序快路径
+
+参与读写的字段全部是编译期已知尺寸、且连续覆盖 `[0, 总长)` 时，构造器、`WriteTo`、`ReadFromBytes` 各自多一个分支：
+
+```csharp
+if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<YourType>() == 总长)
+{
+    this = global::System.Runtime.InteropServices.MemoryMarshal.Read<YourType>(data);
+    return;
+}
+```
+
+本机编码模式下整块拷贝（快一到两个数量级），其他模式逐字段走原路径，行为不变。运行期的 `Unsafe.SizeOf` 核对保证自带 `[StructLayout(Size)]` 留了尾部填充的容器不会被快路径越界改写。有运行期尺寸字段（自定义 struct、`nint`）时整段不发射。
+
+`readonly struct` 的构造器走 `Unsafe.AsRef(in this)` 取可写引用整块写入，与数组容器同一手法。
+
+`readonly struct` 不发射真的 `ReadFromBytes`，改为发射一个 `[Obsolete(error)]` 报错占位：该调用会落到单值扩展把容器整块变换，必须在编译期拦下（CS0619）。字段只在构造器里赋值。
+
+所有容器都发射一个 `[Obsolete(error)]` 的 `byte[] ToByteArray(bool)` 占位：`ToByteArray(true)` 会落到单值扩展把容器当作单个值整块变换，必须在编译期拦下。`ToByteArray()` 与 `ToByteArray(mode)` 不受影响。
 
 属性字段先读进临时变量再赋值，避免把属性当 `ref` 接收者。
 
@@ -66,7 +84,9 @@ partial struct Int4
 
 `Pack` 和 `Size` 都由 `Length × ElementSize` 算出来。`_item0` 是唯一锚点，所有元素通过 `CreateSpan(ref _item0, Length)` 访问。
 
-`readonly struct` 的数组容器：`AsSpan` 变 `ReadOnlySpan`，索引器返回 `ref readonly`，不发射 `ReadFromBytes`。
+元素尺寸运行期才确定（自定义 struct、`nint`）时，构造器、`WriteTo`、`ReadFromBytes`、`AsSpan` 与两个 `TryCreate` 都带运行期守卫：`Unsafe.SizeOf<元素>()` 与 `ElementSize` 不一致直接抛 `InvalidOperationException`，容器布局与元素视图不再可能错位。
+
+`readonly struct` 的数组容器：`AsSpan` 变 `ReadOnlySpan`，索引器返回 `ref readonly`；`ReadFromBytes` 发射为报错占位（CS0619），读取走构造器。以 readonly 容器为字段或元素的结构体管线，读取自动改走 `new 容器类型(切片, mode)`。
 
 `Slice` 和 `Span.Slice` 语义一致。`Slice(Length, 0)` 返回空切片；越界时异常里的 `ParamName` 指向真正越界的那个参数。
 

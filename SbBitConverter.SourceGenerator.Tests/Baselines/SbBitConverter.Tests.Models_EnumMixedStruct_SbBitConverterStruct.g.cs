@@ -13,6 +13,12 @@ partial struct EnumMixedStruct
   public EnumMixedStruct(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(data, Unsafe.SizeOf<EnumMixedStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<EnumMixedStruct>() == 13)
+    {
+      this = global::System.Runtime.InteropServices.MemoryMarshal.Read<EnumMixedStruct>(data);
+      return;
+    }
+
     this.E1 = data.Slice(0, 1).ToT<SbBitConverter.Tests.Models.TestByteEnum>(mode);
     this.E2 = data.Slice(1, 4).ToT<SbBitConverter.Tests.Models.TestIntEnum>(mode);
     this.E3 = data.Slice(5, 8).ToT<SbBitConverter.Tests.Models.TestLongEnum>(mode);
@@ -27,10 +33,22 @@ partial struct EnumMixedStruct
     return data;
   }
 
+  /// <summary>定长容器按元素编码，不支持单值的 bool 重载。</summary>
+  /// <param name="useBigEndianMode">不适用。</param>
+  /// <exception cref="NotSupportedException">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>
+  [Obsolete("定长容器请使用 ToByteArray(BigAndSmallEndianEncodingMode)；bool 重载是单值扩展，会把容器当作单个值整块变换", true)]
+  public byte[] ToByteArray(bool useBigEndianMode) => throw new NotSupportedException();
+
   [MethodImpl(MethodImplOptions.AggressiveInlining)]
   public void WriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(span, Unsafe.SizeOf<EnumMixedStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<EnumMixedStruct>() == 13)
+    {
+      global::System.Runtime.InteropServices.MemoryMarshal.AsBytes(CreateReadOnlySpan(in this, 1)).CopyTo(span);
+      return;
+    }
+
     this.E1.WriteTo<SbBitConverter.Tests.Models.TestByteEnum>(span.Slice(0, 1), mode);
     this.E2.WriteTo<SbBitConverter.Tests.Models.TestIntEnum>(span.Slice(1, 4), mode);
     this.E3.WriteTo<SbBitConverter.Tests.Models.TestLongEnum>(span.Slice(5, 8), mode);
@@ -41,6 +59,12 @@ partial struct EnumMixedStruct
   public void ReadFromBytes(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(data, Unsafe.SizeOf<EnumMixedStruct>());
+    if (mode == global::Sb.Extensions.System.SbBitConverter.NativeMode && Unsafe.SizeOf<EnumMixedStruct>() == 13)
+    {
+      this = global::System.Runtime.InteropServices.MemoryMarshal.Read<EnumMixedStruct>(data);
+      return;
+    }
+
     this.E1 = data.Slice(0, 1).ToT<SbBitConverter.Tests.Models.TestByteEnum>(mode);
     this.E2 = data.Slice(1, 4).ToT<SbBitConverter.Tests.Models.TestIntEnum>(mode);
     this.E3 = data.Slice(5, 8).ToT<SbBitConverter.Tests.Models.TestLongEnum>(mode);

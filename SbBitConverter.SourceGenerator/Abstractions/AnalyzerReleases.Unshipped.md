@@ -20,9 +20,11 @@ SBBIT0012 | SbBitConverter.SourceGenerator | Error | 自带 [StructLayout] 缺�
 SBBIT0013 | SbBitConverter.SourceGenerator | Error | 生成器内部错误（已隔离）：单个类型跳过，其余类型照常生成
 SBBIT0014 | SbBitConverter.SourceGenerator | Error | 生成成员与用户成员同名（CS0102/CS0111/CS0229），不生成
 SBBIT0015 | SbBitConverter.SourceGenerator | Info | 指针宽度在运行期确定（AnyCpu）：结构体发 Unsafe.SizeOf<nint>()，数组元素需显式 ElementSize
+SBBIT0016 | SbBitConverter.SourceGenerator | Warning | 未标注容器的多字段复合类型按整块字节序变换，字段值会静默互换；建议标注 [SbBitConverterStruct]
 SBSNG0001 | SbBitConverter.SourceGenerator | Error | [Singleton] 目标类型不是 partial —— 生成分部无法合并（CS0260），不生成
 SBSNG0002 | SbBitConverter.SourceGenerator | Error | [Singleton] 目标类型缺少无参实例构造器 —— 生成的 new T() 无法编译，不生成
 SBSNG0003 | SbBitConverter.SourceGenerator | Error | [Singleton] 目标类型是泛型 —— 静态 Instance 按封闭泛型分裂，v1 不支持，不生成
 SBSNG0004 | SbBitConverter.SourceGenerator | Error | [Singleton] 目标类型是嵌套类型 —— 生成产物需带外层类型链，v1 不支持，不生成
 SBSNG0005 | SbBitConverter.SourceGenerator | Error | [Singleton] 目标类型不是普通 class（struct/interface/static/abstract/record），不生成
+SBSNG0006 | SbBitConverter.SourceGenerator | Error | [Singleton] 目标类型是 file 局部类型 —— 生成分部无法合并，不生成
 SBSNG0007 | SbBitConverter.SourceGenerator | Error | [Singleton] 类型自身或基类已有 Instance/Locker/AsyncLocker 成员 —— 成员冲突，不生成

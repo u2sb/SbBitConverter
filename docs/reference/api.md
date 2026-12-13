@@ -38,11 +38,13 @@ byte[] ToByteArray(BigAndSmallEndianEncodingMode mode);
 void WriteTo(scoped in Span<byte> destination, BigAndSmallEndianEncodingMode mode);
 ```
 
-`ToByteArray(bool)` 是旧重载：`false` = `DCBA`，`true` = `ABCD`。容器生成的 `ToByteArray(mode)` 不接受 `bool`，传 `true` 会落到这个旧重载上，编码模式被静默改成 `ABCD`。不要这么写。
+`ToByteArray(bool)` 是旧重载：`false` = `DCBA`，`true` = `ABCD`。容器上生成了 `[Obsolete(error)]` 的同名占位把该重载挡住：对定长容器调用 `ToByteArray(true)` 直接编译报错（CS0619），不会再静默落到单值扩展。单值类型上仍然可用。
 
 静态成员：
 
 ```csharp
+BigAndSmallEndianEncodingMode NativeMode { get; }   // 小端主机为 DCBA，大端为 ABCD
+
 void CheckLength(ReadOnlySpan<byte> data, int expectedLength);
 void CheckLength(Span<byte> data, int expectedLength);
 void CheckLength(byte[] data, int expectedLength);
@@ -51,6 +53,8 @@ void ReadBulk<T>(ReadOnlySpan<byte> source, Span<T> destination, int elementSize
 void WriteBulk<T>(ReadOnlySpan<T> source, Span<byte> destination, int elementSize, BigAndSmallEndianEncodingMode mode);
 void ApplyEndiannessPerElement(Span<byte> buffer, int elementSize, BigAndSmallEndianEncodingMode mode);
 ```
+
+`NativeMode` 用于热路径短路：`ToT` / `WriteTo` / `ReadFromBytes` 在本机编码模式下直接走 `MemoryMarshal` 读写，不进转端分支。生成代码的整块快路径也用它做判断。
 
 `CheckLength` 不足时抛 `InvalidArrayLengthException`。
 
@@ -66,6 +70,8 @@ Span<T> AsSpan();
 ReadOnlySpan<T> AsReadOnlySpan();
 void ApplyEndianness(BigAndSmallEndianEncodingMode mode);
 ```
+
+`AsSpan()` 返回的是**可写视图**，写入会直接改写只读源背后的存储。只在确认底层存储允许写入时使用；对字符串字面量、只读内存映射等调用会导致访问冲突。只读场景请用 `ToArray()` 或 `AsReadOnlySpan()` 拿副本。
 
 基元类型另有便捷方法：
 
@@ -158,6 +164,7 @@ UInt128 ToUInt128(bool useBigEndianMode = false);
 | `InvalidArrayLengthException` | `CheckLength`，容器构造器 / `WriteTo` / `ReadFromBytes` |
 | `ArgumentException` | 奇数 `elementSize`、目标 Span 过短 |
 | `ArgumentOutOfRangeException` | 视图下标越界、编码模式非法 |
+| `InvalidOperationException` | 生成容器的运行期守卫：元素实际尺寸与 `ElementSize` 配置不一致 |
 | `SynchronizationLockException` | `AsyncLock` 乱序或跨上下文释放 |
 | `TypeInitializationException` | `[Singleton(Lazy = false)]` 构造失败后 |
 

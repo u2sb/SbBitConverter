@@ -82,8 +82,10 @@ public static partial class SbBitConverter
     {
       CheckLength(bs, Unsafe.SizeOf<T>());
       source = MemoryMarshal.Read<T>(bs);
-      var span = source.AsByteSpan();
-      span.ApplyEndianness(mode);
+      if (mode != NativeMode)
+      {
+        ApplyEndiannessSlow(source.AsByteSpan(), mode);
+      }
     }
   }
 
@@ -138,8 +140,38 @@ public static partial class SbBitConverter
 #else
       MemoryMarshal.Write(destination, ref source);
 #endif
-      destination[..size].ApplyEndianness(mode);
+      if (mode != NativeMode)
+      {
+        ApplyEndiannessSlow(destination[..size], mode);
+      }
     }
+  }
+
+  /// <summary>
+  ///   本机字节序对应的编码模式：小端主机为 DCBA，大端主机为 ABCD
+  /// </summary>
+  /// <remarks>
+  ///   热路径用它短路整段转端；判断走 <see cref="BitConverter.IsLittleEndian" />，分支开销可忽略
+  /// </remarks>
+  public static BigAndSmallEndianEncodingMode NativeMode => BitConverter.IsLittleEndian
+    ? BigAndSmallEndianEncodingMode.DCBA
+    : BigAndSmallEndianEncodingMode.ABCD;
+
+  /// <summary>非本机模式的慢路径：读入后按模式转端。刻意不内联，保持本机路径的调用开销最小。</summary>
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  private static T ToTSlow<T>(in ReadOnlySpan<byte> source, BigAndSmallEndianEncodingMode mode)
+    where T : unmanaged
+  {
+    T value = default;
+    source.WriteTo(ref value, mode);
+    return value;
+  }
+
+  /// <summary>非本机模式的慢路径：按模式转端。刻意不内联，本机模式下不会产生调用。</summary>
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  private static void ApplyEndiannessSlow(Span<byte> span, BigAndSmallEndianEncodingMode mode)
+  {
+    span.ApplyEndianness(mode);
   }
 
   #region 检查长度

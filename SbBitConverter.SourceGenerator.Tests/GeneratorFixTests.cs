@@ -27,7 +27,7 @@ public class GeneratorFixTests
   // readonly
 
   [Fact]
-  public void Readonly_Struct_Omits_ReadFromBytes()
+  public void Readonly_Struct_Emits_Error_Stub_For_ReadFromBytes()
   {
     const string body = """
       namespace Probe
@@ -45,7 +45,11 @@ public class GeneratorFixTests
     Assert.Empty(driver.GeneratorDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
 
     var text = string.Join("\n", driver.GeneratedSources().Values);
-    Assert.DoesNotContain("public void ReadFromBytes(", text, StringComparison.Ordinal);
+    // readonly 容器的 ReadFromBytes 是报错占位（构造器语句不受影响，字段赋值只发生在构造器）
+    Assert.Contains("=> throw new NotSupportedException();", text, StringComparison.Ordinal);
+    var readIndex = text.IndexOf("public void ReadFromBytes(ReadOnlySpan<byte>", StringComparison.Ordinal);
+    Assert.True(readIndex >= 0, "未找到 ReadFromBytes 占位");
+    Assert.Contains("throw new NotSupportedException", text[readIndex..], StringComparison.Ordinal);
     AssertCompiles(body);
   }
 
@@ -448,6 +452,184 @@ public class GeneratorFixTests
 
     var text = TextOf(body);
     Assert.Contains("return AsSpan().Slice(start, length);", text, StringComparison.Ordinal);
+  }
+
+  // bool 重载拦截
+
+  /// <summary>容器的 <c>ToByteArray(true)</c> 必须在编译期报 CS0619：该调用会落到单值扩展把容器整块变换。</summary>
+  [Fact]
+  public void Container_ToByteArray_Bool_Is_Obsolete_Error()
+  {
+    const string body = """
+      namespace Probe
+      {
+        [SbBitConverterArray(typeof(int), 4)]
+        public partial struct S
+        {
+          public static byte[] Call() => default(S).ToByteArray(true);
+        }
+      }
+      """;
+
+    var errors = GeneratorTestHost.CompileWithGenerated(Header + body).Errors();
+    Assert.Contains(errors, static e => e.Id == "CS0619");
+    Assert.Contains("ToByteArray(BigAndSmallEndianEncodingMode)", errors[0].GetMessage(), StringComparison.Ordinal);
+  }
+
+  /// <summary>参数less 调用与显式模式调用不受占位影响。</summary>
+  [Fact]
+  public void Container_ToByteArray_Normal_Calls_Are_Not_Obsolete()
+  {
+    const string body = """
+      namespace Probe
+      {
+        [SbBitConverterArray(typeof(int), 4)]
+        public partial struct S
+        {
+          public static byte[] Call() => default(S).ToByteArray();
+        }
+      }
+      """;
+
+    AssertCompiles(body);
+  }
+
+  /// <summary>readonly 容器的 ReadFromBytes 占位：该调用会落到单值扩展整块变换，必须编译期报 CS0619。</summary>
+  [Fact]
+  public void Readonly_Container_ReadFromBytes_Is_Obsolete_Error()
+  {
+    const string body = """
+      namespace Probe
+      {
+        [SbBitConverterArray(typeof(int), 2)]
+        public readonly partial struct R
+        {
+          public static void Call(byte[] data) => new R().ReadFromBytes(data);
+        }
+      }
+      """;
+
+    var errors = GeneratorTestHost.CompileWithGenerated(Header + body).Errors();
+    Assert.Contains(errors, static e => e.Id == "CS0619");
+    Assert.Contains("构造器", errors[0].GetMessage(), StringComparison.Ordinal);
+  }
+
+  // 本机编码模式整块快路径
+
+  /// <summary>字段全部已知尺寸且连续覆盖时，三个入口都发射 NativeMode + MemoryMarshal 整块快路径。</summary>
+  [Fact]
+  public void Contiguous_Fields_Get_Native_Bulk_Fast_Path()
+  {
+    const string body = """
+      namespace Probe
+      {
+        [SbBitConverterStruct]
+        [StructLayout(LayoutKind.Explicit, Size = 8)]
+        public partial struct S
+        {
+          [FieldOffset(0)] public ushort A;
+          [FieldOffset(2)] public uint B;
+          [FieldOffset(6)] public ushort C;
+        }
+      }
+      """;
+
+    var text = TextOf(body);
+    Assert.Contains("mode == global::Sb.Extensions.System.SbBitConverter.NativeMode", text, StringComparison.Ordinal);
+    Assert.Contains("Unsafe.SizeOf<S>() == 8", text, StringComparison.Ordinal);
+    Assert.Contains("this = global::System.Runtime.InteropServices.MemoryMarshal.Read<S>(data);", text, StringComparison.Ordinal);
+    Assert.Contains("global::System.Runtime.InteropServices.MemoryMarshal.AsBytes(CreateReadOnlySpan(in this, 1)).CopyTo(span);", text, StringComparison.Ordinal);
+    AssertCompiles(body);
+  }
+
+  /// <summary>存在运行期尺寸字段（自定义 struct）时，该容器不发射快路径（内层容器自身的快路径不受影响）。</summary>
+  [Fact]
+  public void Runtime_Sized_Field_Disables_Fast_Path()
+  {
+    const string body = """
+      namespace Probe
+      {
+        [SbBitConverterStruct]
+        [StructLayout(LayoutKind.Explicit, Size = 4)]
+        public partial struct Inner
+        {
+          [FieldOffset(0)] public int A;
+        }
+
+        [SbBitConverterStruct]
+        [StructLayout(LayoutKind.Explicit, Size = 4)]
+        public partial struct Outer
+        {
+          [FieldOffset(0)] public Inner Value;
+        }
+      }
+      """;
+
+    var sources = GeneratorTestHost.RunOnce(Header + body).GeneratedSources();
+    var outerText = sources.First(static kv => kv.Key.Contains("Outer", StringComparison.Ordinal)).Value;
+    Assert.DoesNotContain("NativeMode", outerText, StringComparison.Ordinal);
+    AssertCompiles(body);
+  }
+
+  /// <summary>自带 StructLayout 留了尾部填充时，快路径的运行期守卫使其不生效。</summary>
+  [Fact]
+  public void Tail_Padding_Struct_Keeps_Per_Field_Path_At_Runtime()
+  {
+    const string body = """
+      namespace Probe
+      {
+        [SbBitConverterStruct]
+        [StructLayout(LayoutKind.Explicit, Size = 16)]
+        public partial struct Padded
+        {
+          [FieldOffset(0)] public int A;
+          [FieldOffset(4)] public int B;
+        }
+      }
+      """;
+
+    var text = TextOf(body);
+    Assert.Contains("Unsafe.SizeOf<Padded>() == 8", text, StringComparison.Ordinal);
+    AssertCompiles(body);
+  }
+
+  // 元素尺寸运行期守卫
+
+  /// <summary>自定义 struct 元素必须显式 ElementSize，产物携带运行期守卫。</summary>
+  [Fact]
+  public void Custom_Element_Array_Emits_Runtime_Size_Guard()
+  {
+    const string body = """
+      namespace Probe
+      {
+        public struct Elem { public int A; public int B; }
+
+        [SbBitConverterArray(typeof(Elem), 2, ElementSize = 8)]
+        public partial struct Arr { }
+      }
+      """;
+
+    var text = TextOf(body);
+    // 元素类型名按全限定输出；断言与限定无关的消息片段
+    Assert.Contains("与 ElementSize 配置 8 不一致", text, StringComparison.Ordinal);
+    Assert.Contains("Unsafe.SizeOf<", text, StringComparison.Ordinal);
+    Assert.Contains(") != 8", text, StringComparison.Ordinal);
+    AssertCompiles(body);
+  }
+
+  /// <summary>基元元素尺寸编译期已知，不发射守卫（产物与旧版本一致）。</summary>
+  [Fact]
+  public void Primitive_Element_Array_Has_No_Size_Guard()
+  {
+    const string body = """
+      namespace Probe
+      {
+        [SbBitConverterArray(typeof(int), 4)]
+        public partial struct S { }
+      }
+      """;
+
+    Assert.DoesNotContain("InvalidOperationException", TextOf(body), StringComparison.Ordinal);
   }
 
   // HintName 单射

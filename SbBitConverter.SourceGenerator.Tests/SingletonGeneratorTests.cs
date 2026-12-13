@@ -534,6 +534,83 @@ public class SingletonGeneratorTests(ITestOutputHelper output)
     Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
   }
 
+  /// <summary>命名空间或类型名含下划线时，(ns, 类型) 不同的两个单例不得撞 hint 名（撞名会让生成器整体 CS8785 停摆）。</summary>
+  [Fact]
+  public void HintName_Underscore_Combinations_From_Namespace_And_Type_Are_Injective()
+  {
+    var source = Header + """
+      namespace A_B
+      {
+          [Singleton]
+          internal sealed partial class C
+          {
+              private C() { }
+          }
+      }
+
+      namespace A
+      {
+          [Singleton]
+          internal sealed partial class B_C
+          {
+              private B_C() { }
+          }
+      }
+      """;
+
+    var driver = SingletonGeneratorTestHost.RunOnce(source);
+    var keys = driver.GeneratedSources().Keys.ToArray();
+
+    Assert.Empty(driver.GeneratorDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+    Assert.Equal(2, keys.Length);
+    Assert.Contains("A-B__C_Singleton.g.cs", keys);
+    Assert.Contains("A__B-C_Singleton.g.cs", keys);
+  }
+
+  /// <summary>命名空间段是 C# 关键字时，hint 名不得带 @（非法字符会让生成器整体 CS8785 停摆）。</summary>
+  [Fact]
+  public void HintName_Strips_Keyword_Escape_From_Namespace()
+  {
+    var source = Header + """
+      namespace @class
+      {
+          [Singleton]
+          internal sealed partial class @int
+          {
+              private @int() { }
+          }
+      }
+      """;
+
+    var driver = SingletonGeneratorTestHost.RunOnce(source);
+    var keys = driver.GeneratedSources().Keys.ToArray();
+
+    Assert.Empty(driver.GeneratorDiagnostics());
+    Assert.Equal(new[] { "class_int_Singleton.g.cs" }, keys);
+  }
+
+  /// <summary>file 局部类型上的 [Singleton] 必须报 SBSNG0006 而非静默生成幽灵分部。</summary>
+  [Fact]
+  public void File_Local_Type_Is_Error_And_Generates_Nothing()
+  {
+    var source = Header + """
+      namespace Probe
+      {
+          [Singleton]
+          file sealed partial class Fs
+          {
+              private Fs() { }
+          }
+      }
+      """;
+
+    var driver = SingletonGeneratorTestHost.RunOnce(source);
+    var diagnostic = Assert.Single(driver.GeneratorDiagnostics(), static d => d.Id == "SBSNG0006");
+
+    Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+    Assert.Empty(driver.GeneratedSources());
+  }
+
   // 四、真实编译：C# 7.3（最低消费方语言版本）+ 两条锁分支
 
   [Fact]

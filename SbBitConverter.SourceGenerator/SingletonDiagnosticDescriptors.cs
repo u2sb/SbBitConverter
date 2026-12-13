@@ -63,6 +63,19 @@ internal static class SingletonDiagnosticDescriptors
     "嵌套类型的生成分部必须完整复现外层类型链，v1 尚未实现；否则会生成一个无关的命名空间级幽灵类型。",
     HelpLinkBase + "#sbsng0004");
 
+  /// <summary>SBSNG0006：目标是 file 局部类型。</summary>
+  /// <remarks>生成的 partial 分部落到命名空间层级，无法与 file-local 类型合并：编译零错误，但用户类型拿不到任何单例成员。</remarks>
+  public static readonly DiagnosticDescriptor FileLocalTypeNotSupported = new(
+    "SBSNG0006",
+    "单例类型不能是 file 局部类型",
+    "类型 '{0}' 是 file 局部类型；[Singleton] 生成的分部声明在命名空间层级，无法与 file-local 类型合并"
+    + "（编译零错误，但该类型拿不到 Instance 等成员），请去掉 file 修饰符",
+    Category,
+    DiagnosticSeverity.Error,
+    true,
+    "file 局部类型的可见性限定在单个源文件，生成分部却落在命名空间层级，两者无法合并为同一类型。",
+    HelpLinkBase + "#sbsng0006");
+
   /// <summary>SBSNG0005：目标不是普通 class（struct、interface、static、abstract、record）。</summary>
   /// <remarks>谓词放宽到 <c>TypeDeclarationSyntax</c>，误标在 struct 或 interface 上也会命中并得到明确诊断，而不是静默不生成。</remarks>
   public static readonly DiagnosticDescriptor TargetMustBePlainClass = new(

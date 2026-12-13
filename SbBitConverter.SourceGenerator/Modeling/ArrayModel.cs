@@ -17,4 +17,5 @@ internal sealed record ArrayModel(
   bool GenerateExtendedApi,
   bool UsesPointerWidth = false,
   LocationInfo? TypeLocation = null,
-  bool IsRecordStruct = false);
+  bool IsRecordStruct = false,
+  TypeSizedAccess ElementAccess = TypeSizedAccess.InstanceReadFromBytes);

@@ -28,12 +28,25 @@ partial struct Double64
     return data;
   }
 
+  /// <summary>定长容器按元素编码，不支持单值的 bool 重载。</summary>
+  /// <param name="useBigEndianMode">不适用。</param>
+  /// <exception cref="NotSupportedException">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>
+  [Obsolete("定长容器请使用 ToByteArray(BigAndSmallEndianEncodingMode)；bool 重载是单值扩展，会把容器当作单个值整块变换", true)]
+  public byte[] ToByteArray(bool useBigEndianMode) => throw new NotSupportedException();
+
   [MethodImpl(MethodImplOptions.AggressiveInlining)]
   public void WriteTo(Span<byte> span, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0)
   {
     CheckLength(span, Unsafe.SizeOf<Double64>());
     WriteBulk<double>(AsSpan(), span, 8, mode);
   }
+
+  /// <summary>readonly 容器的元素不可写，不支持原地解码。</summary>
+  /// <param name="data">不适用。</param>
+  /// <param name="mode">不适用。</param>
+  /// <exception cref="NotSupportedException">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>
+  [Obsolete("readonly 容器的元素不可写，请改用构造器解码；该调用会落到单值扩展把容器整块变换", true)]
+  public void ReadFromBytes(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0) => throw new NotSupportedException();
 
   public int Length => 64;
   public int Count => 64;

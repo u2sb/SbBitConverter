@@ -114,14 +114,18 @@ public class EmitterTests
   }
 
   [Fact]
-  public void ArrayEmitter_Readonly_Struct_Uses_ReadOnly_Span_And_Omits_ReadFromBytes()
+  public void ArrayEmitter_Readonly_Struct_Uses_ReadOnly_Span_And_Emits_Error_Stub_For_ReadFromBytes()
   {
     var text = ArrayEmitter.Emit(ArrayOf(isReadonlyStruct: true), 8);
 
     Assert.Contains("public ReadOnlySpan<int> AsSpan()", text);
     Assert.Contains("CreateReadOnlySpan(in _item0, 4)", text);
     Assert.Contains("private readonly int _item0;", text);
-    Assert.DoesNotContain("public void ReadFromBytes(", text);
+    // readonly 容器没有可写路径：ReadFromBytes 发射为报错占位，拦截会整块变换的泛型扩展（CS0619）。
+    Assert.Contains(
+      "public void ReadFromBytes(ReadOnlySpan<byte> data, Sb.Extensions.System.BigAndSmallEndianEncodingMode mode = (Sb.Extensions.System.BigAndSmallEndianEncodingMode)0) => throw new NotSupportedException();",
+      text, StringComparison.Ordinal);
+    Assert.Contains("[Obsolete(", text);
   }
 
   [Fact]

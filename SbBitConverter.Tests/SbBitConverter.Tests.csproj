@@ -10,6 +10,9 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
+    <!-- T3Fixtures 刻意保留未标注容器的多字段复合类型以覆盖泛型扩展路径（SBBIT0016 的目标形态）。
+         生成器诊断经 Location.Create(filePath,…) 构造，编译器按语法树查 pragma 表不命中，文件内 #pragma 不生效，故项目级关闭。 -->
+    <NoWarn>$(NoWarn);SBBIT0016</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

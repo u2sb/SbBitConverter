@@ -28,7 +28,9 @@ internal readonly record struct FieldModel(
   bool CanWriteInConstructor = true,
   bool CanWriteOnRead = true,
   LocationInfo? Location = null,
-  bool IsSizeTrapType = false)
+  bool IsSizeTrapType = false,
+  TypeSizedAccess Access = TypeSizedAccess.InstanceReadFromBytes,
+  bool IsUnattributedComposite = false)
 {
   /// <summary>写入目标名（<c>this.{WriteTarget}</c>）。</summary>
   public string WriteTarget => WriteTargetName ?? Name;

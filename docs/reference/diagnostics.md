@@ -17,6 +17,8 @@
 | 报 `Slice` / `Length` / `View` 重名 | SBBIT0014 |
 | 单例类型报“不是 partial / 没有无参构造” | SBSNG0001、SBSNG0002 |
 | 单例编译报 CS0102 / CS0108 | SBSNG0007 |
+| 单例编译全绿但拿不到 `Instance`，程序集里多了一个同名类型 | SBSNG0006（`file` 局部类型）、SBSNG0004（嵌套） |
+| 容器报“复合类型按整块变换” | SBBIT0016 |
 | 单例 `Locker` 在 net8 及以下编译不过 | 0.9.0 已改为 `object`，升级包即可 |
 
 <a id="sbbit0001"></a>
@@ -261,6 +263,33 @@ public partial struct Good { }
 级别：`Error`
 
 `struct`、`interface`、`record`、`static` 类、`abstract` 类都不行。改成普通 class，或去掉特性。
+
+<a id="sbbit0016"></a>
+
+## SBBIT0016 — 未标注容器的复合类型按整块变换
+
+级别：`Warning`
+
+未标注 `[SbBitConverterStruct]` 的多字段 unmanaged struct 没有逐字段读写，字节序变换会把整个结构体当作单个值整块翻转。典型后果：按 `ABCD` 逐字段编码的数据读出后字段值互换，编译零错误。
+
+```csharp
+public struct Point { public int X; public int Y; }   // 未标注，两个整数字段
+
+[SbBitConverterArray(typeof(Point), 4, ElementSize = 8)]
+public partial struct Points { }                       // SBBIT0016
+```
+
+改法：为 `Point` 标注 `[SbBitConverterStruct]` 并给字段标注 `[FieldOffset]`；或提供 `(ReadOnlySpan<byte>, mode)` 构造器加实例 `WriteTo`；单字段包装不受影响。
+
+这条是 `Warning`，可以用 `NoWarn` 关闭。生成器诊断的定位信息是外部文件位置，文件内 `#pragma warning disable` 不生效，要关只能用项目级 `NoWarn`。
+
+<a id="sbsng0006"></a>
+
+## SBSNG0006 — 单例类型是 file 局部类型
+
+级别：`Error`
+
+生成的分部声明在命名空间层级，与 `file` 局部类型无法合并：编译零错误，但用户类型拿不到 `Instance`，程序集里多出一个同名幽灵类型。去掉 `file` 修饰符即可。
 
 <a id="sbsng0007"></a>
 

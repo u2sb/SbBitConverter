@@ -58,18 +58,22 @@ internal sealed record StructLayoutContract(EquatableArray<FieldModel> Fields) :
           if (GetFieldOffset(field) is { } offset)
           {
             var kind = field.IsConst || field.IsStatic ? FieldKind.StaticOrConst : FieldKind.Field;
+            var size = Utils.SizeStateOf(field.Type);
+            var typeSized = size.Channel == SizeChannel.UnsafeSizeOf;
             builder.Add(new FieldModel(
               SymbolName.Identifier(field.Name),
               SymbolName.Type(field.Type),
               offset,
-              Utils.SizeStateOf(field.Type),
+              size,
               null,
               kind,
               field.IsReadOnly,
               CanWriteInConstructor: kind == FieldKind.Field,
               CanWriteOnRead: kind == FieldKind.Field && !field.IsReadOnly,
               LocationInfo.From(field.Locations.FirstOrDefault()),
-              field.Type.SpecialType is SpecialType.System_Char or SpecialType.System_Boolean));
+              field.Type.SpecialType is SpecialType.System_Char or SpecialType.System_Boolean,
+              typeSized ? TypeSizedAccessResolver.Resolve(field.Type) : TypeSizedAccess.InstanceReadFromBytes,
+              typeSized && TypeSizedAccessResolver.IsUnattributedComposite(field.Type)));
           }
 
           break;
@@ -83,18 +87,22 @@ internal sealed record StructLayoutContract(EquatableArray<FieldModel> Fields) :
           {
             var setMethod = property.SetMethod;
             var isInitOnly = setMethod is { IsInitOnly: true };
+            var size = Utils.SizeStateOf(property.Type);
+            var typeSized = size.Channel == SizeChannel.UnsafeSizeOf;
             builder.Add(new FieldModel(
               SymbolName.Identifier(property.Name),
               SymbolName.Type(property.Type),
               offset,
-              Utils.SizeStateOf(property.Type),
+              size,
               SymbolName.Identifier(property.Name),
               FieldKind.Property,
               IsReadonly: setMethod is null || isInitOnly,
               CanWriteInConstructor: setMethod is not null,
               CanWriteOnRead: setMethod is { IsInitOnly: false },
               LocationInfo.From(property.Locations.FirstOrDefault()),
-              property.Type.SpecialType is SpecialType.System_Char or SpecialType.System_Boolean));
+              property.Type.SpecialType is SpecialType.System_Char or SpecialType.System_Boolean,
+              typeSized ? TypeSizedAccessResolver.Resolve(property.Type) : TypeSizedAccess.InstanceReadFromBytes,
+              typeSized && TypeSizedAccessResolver.IsUnattributedComposite(property.Type)));
           }
 
           break;

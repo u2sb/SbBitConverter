@@ -3,6 +3,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SbBitConverter.SourceGenerator.Emitting;
 
 namespace SbBitConverter.SourceGenerator.Modeling;
 
@@ -49,6 +50,12 @@ internal static class SingletonModelBuilder
       return Fail(SingletonDiagnosticDescriptors.NestedTypeNotSupported, symbol, symbol.Name);
     }
 
+    // file 局部类型：生成分部落到命名空间层级，与 file 类型无法合并，形成编译零错误的幽灵类型
+    if (SymbolExtensions.IsFileLocalType(symbol))
+    {
+      return Fail(SingletonDiagnosticDescriptors.FileLocalTypeNotSupported, symbol, symbol.Name);
+    }
+
     // partial
     if (FindNonPartialDeclaration(symbol) is { } nonPartial)
     {
@@ -87,7 +94,7 @@ internal static class SingletonModelBuilder
       : "global::" + namespaceName + "." + escapedTypeName;
 
     var model = new SingletonModel(
-      (isGlobalNamespace ? string.Empty : namespaceName + "_") + symbol.Name + HintSuffix,
+      HintNameBuilder.Build(namespaceName, symbol.Name, HintSuffix),
       escapedTypeName,
       qualifiedTypeName,
       namespaceName,

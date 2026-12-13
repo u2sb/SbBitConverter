@@ -7,10 +7,15 @@ namespace SbBitConverter.SourceGenerator.Emitting;
 
 /// <summary><c>[SbBitConverterStruct]</c> 的代码发射器：模型加指针宽度生成源码文本。</summary>
 /// <remarks>
-/// <c>readonly struct</c> 不发射 <c>ReadFromBytes</c>；尺寸三态、写入目标与指针宽度统一经 <see cref="FieldAccess" /> 求值，<c>record struct</c> 的生成分部需带 <c>record</c> 关键字。
+/// 字段全部以已知尺寸连续覆盖容器时，本机编码模式的读写走 <c>MemoryMarshal</c> 整块快路径；
+/// <c>readonly struct</c> 不发射 <c>ReadFromBytes</c>（改为报错占位）；尺寸三态、写入目标与指针宽度统一经 <see cref="FieldAccess" /> 求值。
 /// </remarks>
 internal static class StructEmitter
 {
+  private const string NativeMode = "global::Sb.Extensions.System.SbBitConverter.NativeMode";
+
+  private const string MemoryMarshal = "global::System.Runtime.InteropServices.MemoryMarshal";
+
   /// <summary>生成源码。</summary>
   /// <param name="model">建模结果。</param>
   /// <param name="pointerSize">目标平台指针宽度；指针宽度字段在生成代码中按运行期表达式求值，不使用该参数。</param>
@@ -51,6 +56,20 @@ internal static class StructEmitter
       index++;
     }
 
+    // 整块快路径的条件：参与该操作的字段全部编译期已知尺寸且连续覆盖 [0, 总长)。
+    // 运行期再核对 Unsafe.SizeOf 与覆盖总长相等，用户自带 StructLayout 留了尾部填充时快路径被 JIT 消除。
+    var hasCtorFastPath = FieldAccess.HasContiguousCoverage(
+      model.Fields, static f => FieldAccess.IsEmittable(f) && f.CanWriteInConstructor, out var ctorBulkLength);
+    var hasWriteFastPath = FieldAccess.HasContiguousCoverage(
+      model.Fields, FieldAccess.IsEmittable, out var writeBulkLength);
+    var hasReadFastPath = false;
+    var readBulkLength = 0;
+    if (!model.IsReadonlyStruct)
+    {
+      hasReadFastPath = FieldAccess.HasContiguousCoverage(
+        model.Fields, static f => FieldAccess.IsEmittable(f) && f.CanWriteOnRead, out readBulkLength);
+    }
+
     var sb = new StringBuilder();
     EmitPreamble.Write(sb, includeInteropServices: false);
 
@@ -67,6 +86,15 @@ internal static class StructEmitter
       $"  public {structName}(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){encodingMode})");
     sb.AppendLine("  {");
     sb.AppendLine($"    CheckLength(data, Unsafe.SizeOf<{structName}>());");
+    if (hasCtorFastPath)
+    {
+      // readonly struct 的 this 不可写，经 Unsafe.AsRef 取可写引用整块写入（与数组容器同一手法）。
+      EmitFastPath(sb, structName, ctorBulkLength,
+        model.IsReadonlyStruct
+          ? $"data.CopyTo({MemoryMarshal}.AsBytes(CreateSpan(ref Unsafe.AsRef(in this), 1)));"
+          : $"this = {MemoryMarshal}.Read<{structName}>(data);");
+    }
+
     // 子构建器自身已以换行结尾，故此处会多出一个空行 —— 保持既有产物形态（快照逐字节一致）。
     sb.AppendLine(ctorBuilder.ToString());
     sb.AppendLine("  }");
@@ -83,16 +111,30 @@ internal static class StructEmitter
     sb.AppendLine("  }");
     sb.AppendLine();
 
+    // 拦截单值扩展的 bool 重载：容器按元素编码，落到该重载会把整个容器当作单个值整块变换。
+    sb.AppendLine("  /// <summary>定长容器按元素编码，不支持单值的 bool 重载。</summary>");
+    sb.AppendLine("  /// <param name=\"useBigEndianMode\">不适用。</param>");
+    sb.AppendLine("  /// <exception cref=\"NotSupportedException\">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>");
+    sb.AppendLine("  [Obsolete(\"定长容器请使用 ToByteArray(BigAndSmallEndianEncodingMode)；bool 重载是单值扩展，会把容器当作单个值整块变换\", true)]");
+    sb.AppendLine("  public byte[] ToByteArray(bool useBigEndianMode) => throw new NotSupportedException();");
+    sb.AppendLine();
+
     sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
     sb.AppendLine(
       $"  public void WriteTo(Span<byte> span, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){encodingMode})");
     sb.AppendLine("  {");
     sb.AppendLine($"    CheckLength(span, Unsafe.SizeOf<{structName}>());");
+    if (hasWriteFastPath)
+    {
+      EmitFastPath(sb, structName, writeBulkLength,
+        $"{MemoryMarshal}.AsBytes(CreateReadOnlySpan(in this, 1)).CopyTo(span);");
+    }
+
     sb.AppendLine(writeBuilder.ToString());
     sb.AppendLine("  }");
     sb.AppendLine();
 
-    // readonly struct 没有可写成员，整段不发射（与数组侧同策略）。
+    // readonly struct 没有可写成员，不发射真实现；改为报错占位，拦截会整块变换的泛型扩展。
     if (!model.IsReadonlyStruct)
     {
       sb.AppendLine("  [MethodImpl(MethodImplOptions.AggressiveInlining)]");
@@ -100,8 +142,25 @@ internal static class StructEmitter
         $"  public void ReadFromBytes(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){encodingMode})");
       sb.AppendLine("  {");
       sb.AppendLine($"    CheckLength(data, Unsafe.SizeOf<{structName}>());");
+      if (hasReadFastPath)
+      {
+        EmitFastPath(sb, structName, readBulkLength,
+          $"this = {MemoryMarshal}.Read<{structName}>(data);");
+      }
+
       sb.AppendLine(readBuilder.ToString());
       sb.AppendLine("  }");
+      sb.AppendLine();
+    }
+    else
+    {
+      sb.AppendLine("  /// <summary>readonly 容器的字段不可写，不支持原地解码。</summary>");
+      sb.AppendLine("  /// <param name=\"data\">不适用。</param>");
+      sb.AppendLine("  /// <param name=\"mode\">不适用。</param>");
+      sb.AppendLine("  /// <exception cref=\"NotSupportedException\">总是抛出；仅为在编译期拦截该调用（CS0619）。</exception>");
+      sb.AppendLine("  [Obsolete(\"readonly 容器的字段不可写，请改用构造器解码；该调用会落到单值扩展把容器整块变换\", true)]");
+      sb.AppendLine(
+        $"  public void ReadFromBytes(ReadOnlySpan<byte> data, {BigAndSmallEndianEncodingModeEnum} mode = ({BigAndSmallEndianEncodingModeEnum}){encodingMode}) => throw new NotSupportedException();");
       sb.AppendLine();
     }
 
@@ -120,6 +179,17 @@ internal static class StructEmitter
     sb.AppendLine("#pragma warning restore CS1591");
 
     return sb.ToString();
+  }
+
+  /// <summary>发射本机编码模式的整块快路径；快路径不可用时整段不发射（产物与旧版本逐字节一致）。</summary>
+  private static void EmitFastPath(StringBuilder sb, string structName, int bulkLength, string body)
+  {
+    sb.AppendLine($"    if (mode == {NativeMode} && Unsafe.SizeOf<{structName}>() == {bulkLength})");
+    sb.AppendLine("    {");
+    sb.AppendLine("      " + body);
+    sb.AppendLine("      return;");
+    sb.AppendLine("    }");
+    sb.AppendLine();
   }
 
   /// <summary>发射扩展 API：<c>TryRead</c> / <c>TryWriteTo</c> / <c>ToPooledBytes</c>，以及逐字段具名访问的 <c>View</c>（可读写）与 <c>ReadOnlyView</c>（只读）。</summary>

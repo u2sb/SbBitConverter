@@ -231,5 +231,26 @@ internal static class DiagnosticDescriptors
     true,
     "AnyCpu 下 IntPtr.Size 会随宿主变化；把尺寸表达式而不是常量写进产物可保证可重现构建。",
     HelpLinkBase + "#sbbit0015");
+
+  /// <summary>SBBIT0016：未标注容器的多字段复合类型按整块字节序变换。</summary>
+  /// <remarks>
+  ///   未标注 <c>[SbBitConverterStruct]</c> 的多字段 unmanaged struct 没有逐字段读写，
+  ///   字节序变换会把整个结构体当作单个值整块翻转：按 ABCD 逐字段编码的数据读出后字段值互换。
+  ///   目标级别 Warning，可用 NoWarn 关闭。
+  /// </remarks>
+  public static readonly DiagnosticDescriptor UnattributedCompositeType = new(
+    "SBBIT0016",
+    "未标注容器的复合类型将按整块字节序变换",
+    "{0} 是未标注 [SbBitConverterStruct] 的多字段结构体；"
+    + "编码时整个结构体被当作单个值整块翻转，多字段语义会静默出错"
+    + "（例如按 ABCD 逐字段编码的数据读出后字段值互换）。"
+    + "请为 {0} 标注 [SbBitConverterStruct] 并为字段标注 [FieldOffset]，"
+    + "或为其提供 (ReadOnlySpan<byte>, mode) 构造器与实例 WriteTo",
+    Category,
+    DiagnosticSeverity.Warning,
+    true,
+    "定长容器的逐字段字节序变换依赖元素/字段类型自带逐字段读写；"
+    + "未标注容器的多字段 struct 只能整块翻转，与非本机编码模式组合时字段值会互换。",
+    HelpLinkBase + "#sbbit0016");
 }
 

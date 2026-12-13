@@ -75,6 +75,8 @@ public partial struct PointBuffer { }
 
 漏写报 SBBIT0006；写的值和实际尺寸不一致报 SBBIT0007。两个都是 Error，不生成。
 
+自定义 struct 的尺寸生成器在编译期拿不到，SBBIT0007 拦不住声明值与真实尺寸的偏差。这类容器（含 `nint` 显式 `ElementSize`）的产物带运行期守卫：`Unsafe.SizeOf<元素>()` 与 `ElementSize` 不一致时，构造器、`WriteTo`、`ReadFromBytes`、`AsSpan` 直接抛 `InvalidOperationException`。尺寸一致时该守卫被 JIT 折叠掉，零开销。
+
 ## 元素类型的限制
 
 | 类型 | 结果 |
